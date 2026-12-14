@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: lint
+        run: |
+          nao_formatados=$(gofmt -l .)
+          if [ -n "$nao_formatados" ]; then
+            echo "Arquivos fora do gofmt:"
+            echo "$nao_formatados"
+            exit 1
+          fi
+
+      - name: typecheck
+        run: go vet ./...
+
+      - name: test (gate de cobertura 100%)
+        run: |
+          go test ./internal/... -race -count=1 -covermode=atomic -coverprofile=cover.out
+          total=$(go tool cover -func=cover.out | awk '/^total:/ {print $3}')
+          echo "cobertura total: $total"
+          if [ "$total" != "100.0%" ]; then
+            go tool cover -func=cover.out | grep -v '100.0%'
+            exit 1
+          fi
+
+      - name: build
+        run: go build ./...
