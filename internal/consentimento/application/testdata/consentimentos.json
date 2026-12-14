@@ -1,0 +1,34 @@
+[
+  {
+    "pagadorId": "pagador-ficticio-001",
+    "recebedorId": "recebedor-ficticio-academia",
+    "valorMaximoCentavos": 12990,
+    "periodicidade": "MENSAL",
+    "inicio": "2027-01-01T00:00:00Z",
+    "fim": "2028-01-01T00:00:00Z"
+  },
+  {
+    "pagadorId": "pagador-ficticio-002",
+    "recebedorId": "recebedor-ficticio-streaming",
+    "valorMaximoCentavos": 3990,
+    "periodicidade": "SEMANAL",
+    "inicio": "2027-02-01T00:00:00Z",
+    "fim": "2027-08-01T00:00:00Z"
+  },
+  {
+    "pagadorId": "pagador-ficticio-003",
+    "recebedorId": "recebedor-ficticio-seguradora",
+    "valorMaximoCentavos": 250000,
+    "periodicidade": "ANUAL",
+    "inicio": "2027-01-15T00:00:00Z",
+    "fim": "2030-01-15T00:00:00Z"
+  },
+  {
+    "pagadorId": "pagador-ficticio-004",
+    "recebedorId": "recebedor-ficticio-escola",
+    "valorMaximoCentavos": 89000,
+    "periodicidade": "TRIMESTRAL",
+    "inicio": "2027-03-01T00:00:00Z",
+    "fim": "2028-03-01T00:00:00Z"
+  }
+]
