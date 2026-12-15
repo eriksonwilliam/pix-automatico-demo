@@ -1,0 +1,439 @@
+[
+  {
+    "nome": "mensal-ancora-31-com-feriados-e-virada-de-ano",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-001",
+      "recebedorId": "recebedor-ficticio-academia",
+      "valorMaximoCentavos": 15000,
+      "periodicidade": "MENSAL",
+      "inicio": "2027-01-31T00:00:00Z",
+      "fim": "2028-01-15T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 12990,
+    "janelaDiasUteis": 2,
+    "aPartirDe": "2027-01-01T00:00:00Z",
+    "quantidade": 20,
+    "esperado": [
+      {
+        "sequencia": 1,
+        "dataNominal": "2027-01-31",
+        "dataPrevista": "2027-02-01",
+        "janelaFim": "2027-02-03"
+      },
+      {
+        "sequencia": 2,
+        "dataNominal": "2027-02-28",
+        "dataPrevista": "2027-03-02",
+        "janelaFim": "2027-03-04"
+      },
+      {
+        "sequencia": 3,
+        "dataNominal": "2027-03-31",
+        "dataPrevista": "2027-03-31",
+        "janelaFim": "2027-04-02"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2027-04-30",
+        "dataPrevista": "2027-04-30",
+        "janelaFim": "2027-05-04"
+      },
+      {
+        "sequencia": 5,
+        "dataNominal": "2027-05-31",
+        "dataPrevista": "2027-05-31",
+        "janelaFim": "2027-06-02"
+      },
+      {
+        "sequencia": 6,
+        "dataNominal": "2027-06-30",
+        "dataPrevista": "2027-06-30",
+        "janelaFim": "2027-07-02"
+      },
+      {
+        "sequencia": 7,
+        "dataNominal": "2027-07-31",
+        "dataPrevista": "2027-08-02",
+        "janelaFim": "2027-08-04"
+      },
+      {
+        "sequencia": 8,
+        "dataNominal": "2027-08-31",
+        "dataPrevista": "2027-09-01",
+        "janelaFim": "2027-09-03"
+      },
+      {
+        "sequencia": 9,
+        "dataNominal": "2027-09-30",
+        "dataPrevista": "2027-09-30",
+        "janelaFim": "2027-10-04"
+      },
+      {
+        "sequencia": 10,
+        "dataNominal": "2027-10-31",
+        "dataPrevista": "2027-11-01",
+        "janelaFim": "2027-11-03"
+      },
+      {
+        "sequencia": 11,
+        "dataNominal": "2027-11-30",
+        "dataPrevista": "2027-11-30",
+        "janelaFim": "2027-12-02"
+      },
+      {
+        "sequencia": 12,
+        "dataNominal": "2027-12-31",
+        "dataPrevista": "2028-01-03",
+        "janelaFim": "2028-01-05"
+      }
+    ]
+  },
+  {
+    "nome": "mensal-ultima-cobranca-adiada-para-o-fim-e-descartada",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-001",
+      "recebedorId": "recebedor-ficticio-academia",
+      "valorMaximoCentavos": 15000,
+      "periodicidade": "MENSAL",
+      "inicio": "2027-01-31T00:00:00Z",
+      "fim": "2028-01-03T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 12990,
+    "janelaDiasUteis": 0,
+    "aPartirDe": "2027-01-01T00:00:00Z",
+    "quantidade": 20,
+    "esperado": [
+      {
+        "sequencia": 1,
+        "dataNominal": "2027-01-31",
+        "dataPrevista": "2027-02-01",
+        "janelaFim": "2027-02-01"
+      },
+      {
+        "sequencia": 2,
+        "dataNominal": "2027-02-28",
+        "dataPrevista": "2027-03-02",
+        "janelaFim": "2027-03-02"
+      },
+      {
+        "sequencia": 3,
+        "dataNominal": "2027-03-31",
+        "dataPrevista": "2027-03-31",
+        "janelaFim": "2027-03-31"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2027-04-30",
+        "dataPrevista": "2027-04-30",
+        "janelaFim": "2027-04-30"
+      },
+      {
+        "sequencia": 5,
+        "dataNominal": "2027-05-31",
+        "dataPrevista": "2027-05-31",
+        "janelaFim": "2027-05-31"
+      },
+      {
+        "sequencia": 6,
+        "dataNominal": "2027-06-30",
+        "dataPrevista": "2027-06-30",
+        "janelaFim": "2027-06-30"
+      },
+      {
+        "sequencia": 7,
+        "dataNominal": "2027-07-31",
+        "dataPrevista": "2027-08-02",
+        "janelaFim": "2027-08-02"
+      },
+      {
+        "sequencia": 8,
+        "dataNominal": "2027-08-31",
+        "dataPrevista": "2027-09-01",
+        "janelaFim": "2027-09-01"
+      },
+      {
+        "sequencia": 9,
+        "dataNominal": "2027-09-30",
+        "dataPrevista": "2027-09-30",
+        "janelaFim": "2027-09-30"
+      },
+      {
+        "sequencia": 10,
+        "dataNominal": "2027-10-31",
+        "dataPrevista": "2027-11-01",
+        "janelaFim": "2027-11-01"
+      },
+      {
+        "sequencia": 11,
+        "dataNominal": "2027-11-30",
+        "dataPrevista": "2027-11-30",
+        "janelaFim": "2027-11-30"
+      }
+    ]
+  },
+  {
+    "nome": "mensal-ancora-30-em-ano-bissexto",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-002",
+      "recebedorId": "recebedor-ficticio-escola",
+      "valorMaximoCentavos": 89000,
+      "periodicidade": "MENSAL",
+      "inicio": "2028-01-30T00:00:00Z",
+      "fim": "2028-06-01T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 89000,
+    "janelaDiasUteis": 1,
+    "aPartirDe": "2028-01-01T00:00:00Z",
+    "quantidade": 20,
+    "esperado": [
+      {
+        "sequencia": 1,
+        "dataNominal": "2028-01-30",
+        "dataPrevista": "2028-01-31",
+        "janelaFim": "2028-02-01"
+      },
+      {
+        "sequencia": 2,
+        "dataNominal": "2028-02-29",
+        "dataPrevista": "2028-02-29",
+        "janelaFim": "2028-03-01"
+      },
+      {
+        "sequencia": 3,
+        "dataNominal": "2028-03-30",
+        "dataPrevista": "2028-03-30",
+        "janelaFim": "2028-03-31"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2028-04-30",
+        "dataPrevista": "2028-05-01",
+        "janelaFim": "2028-05-02"
+      },
+      {
+        "sequencia": 5,
+        "dataNominal": "2028-05-30",
+        "dataPrevista": "2028-05-30",
+        "janelaFim": "2028-05-31"
+      }
+    ]
+  },
+  {
+    "nome": "anual-ancora-29-de-fevereiro",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-003",
+      "recebedorId": "recebedor-ficticio-seguradora",
+      "valorMaximoCentavos": 250000,
+      "periodicidade": "ANUAL",
+      "inicio": "2028-02-29T00:00:00Z",
+      "fim": "2032-03-02T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 240000,
+    "janelaDiasUteis": 0,
+    "aPartirDe": "2028-01-01T00:00:00Z",
+    "quantidade": 20,
+    "esperado": [
+      {
+        "sequencia": 1,
+        "dataNominal": "2028-02-29",
+        "dataPrevista": "2028-02-29",
+        "janelaFim": "2028-02-29"
+      },
+      {
+        "sequencia": 2,
+        "dataNominal": "2029-02-28",
+        "dataPrevista": "2029-02-28",
+        "janelaFim": "2029-02-28"
+      },
+      {
+        "sequencia": 3,
+        "dataNominal": "2030-02-28",
+        "dataPrevista": "2030-02-28",
+        "janelaFim": "2030-02-28"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2031-02-28",
+        "dataPrevista": "2031-02-28",
+        "janelaFim": "2031-02-28"
+      },
+      {
+        "sequencia": 5,
+        "dataNominal": "2032-02-29",
+        "dataPrevista": "2032-03-01",
+        "janelaFim": "2032-03-01"
+      }
+    ]
+  },
+  {
+    "nome": "semanal-atravessando-mes-e-ano-com-recesso",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-004",
+      "recebedorId": "recebedor-ficticio-streaming",
+      "valorMaximoCentavos": 3990,
+      "periodicidade": "SEMANAL",
+      "inicio": "2027-12-15T00:00:00Z",
+      "fim": "2028-01-20T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 3990,
+    "janelaDiasUteis": 1,
+    "aPartirDe": "2027-12-01T00:00:00Z",
+    "quantidade": 20,
+    "esperado": [
+      {
+        "sequencia": 1,
+        "dataNominal": "2027-12-15",
+        "dataPrevista": "2027-12-15",
+        "janelaFim": "2027-12-16"
+      },
+      {
+        "sequencia": 2,
+        "dataNominal": "2027-12-22",
+        "dataPrevista": "2027-12-23",
+        "janelaFim": "2027-12-24"
+      },
+      {
+        "sequencia": 3,
+        "dataNominal": "2027-12-29",
+        "dataPrevista": "2027-12-29",
+        "janelaFim": "2027-12-30"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2028-01-05",
+        "dataPrevista": "2028-01-05",
+        "janelaFim": "2028-01-06"
+      },
+      {
+        "sequencia": 5,
+        "dataNominal": "2028-01-12",
+        "dataPrevista": "2028-01-12",
+        "janelaFim": "2028-01-13"
+      },
+      {
+        "sequencia": 6,
+        "dataNominal": "2028-01-19",
+        "dataPrevista": "2028-01-19",
+        "janelaFim": "2028-01-19"
+      }
+    ]
+  },
+  {
+    "nome": "personalizada-a-cada-10-dias",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-005",
+      "recebedorId": "recebedor-ficticio-lavanderia",
+      "valorMaximoCentavos": 5000,
+      "periodicidade": "PERSONALIZADA",
+      "intervaloDias": 10,
+      "inicio": "2027-02-01T00:00:00Z",
+      "fim": "2027-03-15T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 4500,
+    "janelaDiasUteis": 0,
+    "aPartirDe": "2027-02-01T00:00:00Z",
+    "quantidade": 20,
+    "esperado": [
+      {
+        "sequencia": 1,
+        "dataNominal": "2027-02-01",
+        "dataPrevista": "2027-02-01",
+        "janelaFim": "2027-02-01"
+      },
+      {
+        "sequencia": 2,
+        "dataNominal": "2027-02-11",
+        "dataPrevista": "2027-02-11",
+        "janelaFim": "2027-02-11"
+      },
+      {
+        "sequencia": 3,
+        "dataNominal": "2027-02-21",
+        "dataPrevista": "2027-02-22",
+        "janelaFim": "2027-02-22"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2027-03-03",
+        "dataPrevista": "2027-03-03",
+        "janelaFim": "2027-03-03"
+      }
+    ]
+  },
+  {
+    "nome": "trimestral-ancora-30-com-fevereiro-bissexto",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-006",
+      "recebedorId": "recebedor-ficticio-condominio",
+      "valorMaximoCentavos": 60000,
+      "periodicidade": "TRIMESTRAL",
+      "inicio": "2027-11-30T00:00:00Z",
+      "fim": "2028-12-01T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 55000,
+    "janelaDiasUteis": 0,
+    "aPartirDe": "2027-11-01T00:00:00Z",
+    "quantidade": 20,
+    "esperado": [
+      {
+        "sequencia": 1,
+        "dataNominal": "2027-11-30",
+        "dataPrevista": "2027-11-30",
+        "janelaFim": "2027-11-30"
+      },
+      {
+        "sequencia": 2,
+        "dataNominal": "2028-02-29",
+        "dataPrevista": "2028-02-29",
+        "janelaFim": "2028-02-29"
+      },
+      {
+        "sequencia": 3,
+        "dataNominal": "2028-05-30",
+        "dataPrevista": "2028-05-30",
+        "janelaFim": "2028-05-30"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2028-08-30",
+        "dataPrevista": "2028-08-30",
+        "janelaFim": "2028-08-30"
+      },
+      {
+        "sequencia": 5,
+        "dataNominal": "2028-11-30",
+        "dataPrevista": "2028-11-30",
+        "janelaFim": "2028-11-30"
+      }
+    ]
+  },
+  {
+    "nome": "semestral-a-partir-de-data-posterior-com-quantidade-limitada",
+    "consentimento": {
+      "pagadorId": "pagador-ficticio-007",
+      "recebedorId": "recebedor-ficticio-clube",
+      "valorMaximoCentavos": 120000,
+      "periodicidade": "SEMESTRAL",
+      "inicio": "2027-01-31T00:00:00Z",
+      "fim": "2030-02-01T00:00:00Z"
+    },
+    "valorPrevistoCentavos": 100000,
+    "janelaDiasUteis": 0,
+    "aPartirDe": "2028-01-01T00:00:00Z",
+    "quantidade": 2,
+    "esperado": [
+      {
+        "sequencia": 3,
+        "dataNominal": "2028-01-31",
+        "dataPrevista": "2028-01-31",
+        "janelaFim": "2028-01-31"
+      },
+      {
+        "sequencia": 4,
+        "dataNominal": "2028-07-31",
+        "dataPrevista": "2028-07-31",
+        "janelaFim": "2028-07-31"
+      }
+    ]
+  }
+]
