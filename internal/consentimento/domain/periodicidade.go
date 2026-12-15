@@ -10,13 +10,15 @@ const (
 	PeriodicidadeTrimestral Periodicidade = "TRIMESTRAL"
 	PeriodicidadeSemestral  Periodicidade = "SEMESTRAL"
 	PeriodicidadeAnual      Periodicidade = "ANUAL"
+	// PeriodicidadePersonalizada repete a cada IntervaloDias dias.
+	PeriodicidadePersonalizada Periodicidade = "PERSONALIZADA"
 )
 
 // Valida informa se a periodicidade é uma das reconhecidas.
 func (p Periodicidade) Valida() bool {
 	switch p {
 	case PeriodicidadeSemanal, PeriodicidadeMensal, PeriodicidadeTrimestral,
-		PeriodicidadeSemestral, PeriodicidadeAnual:
+		PeriodicidadeSemestral, PeriodicidadeAnual, PeriodicidadePersonalizada:
 		return true
 	}
 	return false

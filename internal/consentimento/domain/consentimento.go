@@ -27,7 +27,9 @@ type DadosConsentimento struct {
 	RecebedorID         string
 	ValorMaximoCentavos int64
 	Periodicidade       Periodicidade
-	Vigencia            Vigencia
+	// IntervaloDias só se aplica a PeriodicidadePersonalizada; nas demais é zero.
+	IntervaloDias int
+	Vigencia      Vigencia
 }
 
 // Consentimento é a autorização do pagador para débitos recorrentes de um
@@ -64,6 +66,10 @@ func validar(dados DadosConsentimento, agora time.Time) error {
 		return &ErroValidacao{Campo: "valorMaximoCentavos", Motivo: "deve ser maior que zero"}
 	case !dados.Periodicidade.Valida():
 		return &ErroValidacao{Campo: "periodicidade", Motivo: "desconhecida"}
+	case dados.Periodicidade == PeriodicidadePersonalizada && dados.IntervaloDias < 1:
+		return &ErroValidacao{Campo: "intervaloDias", Motivo: "deve ser maior ou igual a 1 na periodicidade personalizada"}
+	case dados.Periodicidade != PeriodicidadePersonalizada && dados.IntervaloDias != 0:
+		return &ErroValidacao{Campo: "intervaloDias", Motivo: "só se aplica à periodicidade personalizada"}
 	case dados.Vigencia.Inicio.IsZero():
 		return &ErroValidacao{Campo: "vigencia.inicio", Motivo: "obrigatório"}
 	case dados.Vigencia.Fim.IsZero():
@@ -81,6 +87,7 @@ func (c *Consentimento) PagadorID() string            { return c.dados.PagadorID
 func (c *Consentimento) RecebedorID() string          { return c.dados.RecebedorID }
 func (c *Consentimento) ValorMaximoCentavos() int64   { return c.dados.ValorMaximoCentavos }
 func (c *Consentimento) Periodicidade() Periodicidade { return c.dados.Periodicidade }
+func (c *Consentimento) IntervaloDias() int           { return c.dados.IntervaloDias }
 func (c *Consentimento) Vigencia() Vigencia           { return c.dados.Vigencia }
 func (c *Consentimento) Estado() Estado               { return c.estado }
 
@@ -125,11 +132,12 @@ func (c *Consentimento) Expirar(agora time.Time) error {
 	return nil
 }
 
-// AutorizarDebito diz se um débito pode ser feito no instante informado.
-// Não altera o consentimento. A vigência é checada mesmo em ATIVO, de modo
-// que um consentimento vencido bloqueia débitos ainda que Expirar não tenha
-// sido chamado.
-func (c *Consentimento) AutorizarDebito(agora time.Time) error {
+// AutorizarDebito diz se um débito do valor informado pode ser feito no
+// instante informado. Não altera o consentimento. A vigência é checada mesmo
+// em ATIVO, de modo que um consentimento vencido bloqueia débitos ainda que
+// Expirar não tenha sido chamado. É a última barreira antes do débito, por
+// isso também confere o valor contra o máximo autorizado.
+func (c *Consentimento) AutorizarDebito(agora time.Time, valorCentavos int64) error {
 	switch c.estado {
 	case EstadoPendente:
 		return ErrConsentimentoPendente
@@ -144,6 +152,19 @@ func (c *Consentimento) AutorizarDebito(agora time.Time) error {
 	}
 	if agora.Before(c.dados.Vigencia.Inicio) {
 		return ErrForaDaVigencia
+	}
+	return c.ValidarValor(valorCentavos)
+}
+
+// ValidarValor confere um valor de cobrança contra o máximo autorizado.
+// A agenda usa a mesma regra ao gerar cobranças, para que um valor acima do
+// limite seja rejeitado antes de chegar ao débito.
+func (c *Consentimento) ValidarValor(valorCentavos int64) error {
+	if valorCentavos <= 0 {
+		return &ErroValidacao{Campo: "valorCentavos", Motivo: "deve ser maior que zero"}
+	}
+	if valorCentavos > c.dados.ValorMaximoCentavos {
+		return ErrValorAcimaDoLimite
 	}
 	return nil
 }

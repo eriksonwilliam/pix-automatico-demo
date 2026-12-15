@@ -30,5 +30,14 @@
     "periodicidade": "TRIMESTRAL",
     "inicio": "2027-03-01T00:00:00Z",
     "fim": "2028-03-01T00:00:00Z"
+  },
+  {
+    "pagadorId": "pagador-ficticio-005",
+    "recebedorId": "recebedor-ficticio-lavanderia",
+    "valorMaximoCentavos": 5000,
+    "periodicidade": "PERSONALIZADA",
+    "intervaloDias": 10,
+    "inicio": "2027-02-01T00:00:00Z",
+    "fim": "2027-06-01T00:00:00Z"
   }
 ]

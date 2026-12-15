@@ -120,6 +120,15 @@ func TestNovo_rejeitaDadosInvalidos(t *testing.T) {
 		{"vigência já encerrada", func(d *DadosConsentimento) {
 			d.Vigencia = Vigencia{Inicio: criadoEm.Add(-48 * time.Hour), Fim: criadoEm}
 		}, "vigencia.fim", "já encerrada"},
+		{"personalizada sem intervalo", func(d *DadosConsentimento) {
+			d.Periodicidade = PeriodicidadePersonalizada
+		}, "intervaloDias", "maior ou igual a 1"},
+		{"personalizada com intervalo negativo", func(d *DadosConsentimento) {
+			d.Periodicidade, d.IntervaloDias = PeriodicidadePersonalizada, -3
+		}, "intervaloDias", "maior ou igual a 1"},
+		{"intervalo em periodicidade não personalizada", func(d *DadosConsentimento) {
+			d.IntervaloDias = 10
+		}, "intervaloDias", "só se aplica"},
 	}
 	for _, caso := range casos {
 		t.Run(caso.nome, func(t *testing.T) {
@@ -145,8 +154,25 @@ func TestNovo_rejeitaDadosInvalidos(t *testing.T) {
 	}
 }
 
+func TestNovo_personalizadaRegistraIntervalo(t *testing.T) {
+	dados := dadosFicticios()
+	dados.Periodicidade, dados.IntervaloDias = PeriodicidadePersonalizada, 1
+
+	c, err := Novo(dados, criadoEm)
+
+	if err != nil {
+		t.Fatalf("Novo: %v", err)
+	}
+	if c.Periodicidade() != PeriodicidadePersonalizada || c.IntervaloDias() != 1 {
+		t.Errorf("periodicidade/intervalo = %s/%d", c.Periodicidade(), c.IntervaloDias())
+	}
+	if novoPendente(t).IntervaloDias() != 0 {
+		t.Error("periodicidade mensal deveria ter intervalo zero")
+	}
+}
+
 func TestPeriodicidade_Valida(t *testing.T) {
-	for _, p := range []Periodicidade{PeriodicidadeSemanal, PeriodicidadeMensal, PeriodicidadeTrimestral, PeriodicidadeSemestral, PeriodicidadeAnual} {
+	for _, p := range []Periodicidade{PeriodicidadeSemanal, PeriodicidadeMensal, PeriodicidadeTrimestral, PeriodicidadeSemestral, PeriodicidadeAnual, PeriodicidadePersonalizada} {
 		if !p.Valida() {
 			t.Errorf("%s deveria ser válida", p)
 		}
@@ -264,7 +290,7 @@ func TestAutorizarDebito(t *testing.T) {
 			c := consentimentoEm(t, caso.estado)
 			antes := c.Clonar()
 
-			err := c.AutorizarDebito(caso.agora.In(saoPaulo))
+			err := c.AutorizarDebito(caso.agora.In(saoPaulo), 15_000)
 
 			if !errors.Is(err, caso.quer) || (caso.quer == nil && err != nil) {
 				t.Errorf("AutorizarDebito = %v, quer %v", err, caso.quer)
@@ -273,6 +299,43 @@ func TestAutorizarDebito(t *testing.T) {
 				t.Errorf("AutorizarDebito alterou o consentimento")
 			}
 		})
+	}
+}
+
+func TestAutorizarDebito_valorContraOLimite(t *testing.T) {
+	c := consentimentoEm(t, EstadoAtivo)
+
+	if err := c.AutorizarDebito(dentro, 15_000); err != nil {
+		t.Errorf("valor igual ao máximo = %v, quer nil", err)
+	}
+	if err := c.AutorizarDebito(dentro, 15_001); !errors.Is(err, ErrValorAcimaDoLimite) {
+		t.Errorf("máximo + 1 = %v, quer ErrValorAcimaDoLimite", err)
+	}
+	for _, valor := range []int64{0, -1} {
+		var erroValidacao *ErroValidacao
+		if err := c.AutorizarDebito(dentro, valor); !errors.As(err, &erroValidacao) || erroValidacao.Campo != "valorCentavos" {
+			t.Errorf("valor %d = %v, quer *ErroValidacao em valorCentavos", valor, err)
+		}
+	}
+	if err := consentimentoEm(t, EstadoRevogado).AutorizarDebito(dentro, 1); !errors.Is(err, ErrConsentimentoRevogado) {
+		t.Errorf("revogado com valor válido = %v, quer ErrConsentimentoRevogado", err)
+	}
+}
+
+// Propriedade: em ATIVO dentro da vigência, o débito é autorizado se e
+// somente se 0 < valor <= máximo.
+func TestPropriedade_valorAutorizadoSeESomenteSeDentroDoLimite(t *testing.T) {
+	sorteio := rand.New(rand.NewPCG(3, 3))
+	c := consentimentoEm(t, EstadoAtivo)
+	for range 2_000 {
+		valor := sorteio.Int64N(40_000) - 5_000
+		err := c.AutorizarDebito(dentro, valor)
+		if (err == nil) != (valor > 0 && valor <= c.ValorMaximoCentavos()) {
+			t.Fatalf("valor %d: AutorizarDebito = %v", valor, err)
+		}
+		if valor > c.ValorMaximoCentavos() && !errors.Is(err, ErrValorAcimaDoLimite) {
+			t.Fatalf("valor %d acima do limite: erro = %v", valor, err)
+		}
 	}
 }
 
@@ -287,7 +350,7 @@ func TestPropriedade_estadoFinalBloqueiaDebitosParaSempre(t *testing.T) {
 		instanteFinal := trilhaFinal[len(trilhaFinal)-1].Instante
 		for range 500 {
 			agora := instanteFinal.Add(time.Duration(sorteio.Int64N(int64(20 * 365 * 24 * time.Hour))))
-			if err := c.AutorizarDebito(agora); !errors.Is(err, erroEsperado) {
+			if err := c.AutorizarDebito(agora, 15_000); !errors.Is(err, erroEsperado) {
 				t.Fatalf("%s em %s: AutorizarDebito = %v", estado, agora, err)
 			}
 			operacao := operacoes[sorteio.IntN(len(operacoes))]
@@ -313,7 +376,7 @@ func TestPropriedade_trilhaEhCadeiaContinua(t *testing.T) {
 			agora = agora.Add(time.Duration(sorteio.Int64N(int64(120 * 24 * time.Hour))))
 			_ = aplicar(c, operacoes[sorteio.IntN(len(operacoes))], agora)
 
-			err := c.AutorizarDebito(agora)
+			err := c.AutorizarDebito(agora, 15_000)
 			podeDebitar := c.Estado() == EstadoAtivo && !agora.Before(inicio) && agora.Before(fim)
 			if (err == nil) != podeDebitar {
 				t.Fatalf("estado %s em %s: AutorizarDebito = %v", c.Estado(), agora, err)

@@ -14,6 +14,7 @@ type ComandoCriar struct {
 	RecebedorID         string
 	ValorMaximoCentavos int64
 	Periodicidade       domain.Periodicidade
+	IntervaloDias       int
 	Vigencia            domain.Vigencia
 }
 
@@ -35,6 +36,7 @@ func (s *Servico) Criar(ctx context.Context, comando ComandoCriar) (*domain.Cons
 		RecebedorID:         comando.RecebedorID,
 		ValorMaximoCentavos: comando.ValorMaximoCentavos,
 		Periodicidade:       comando.Periodicidade,
+		IntervaloDias:       comando.IntervaloDias,
 		Vigencia:            comando.Vigencia,
 	}, s.agora())
 	if err != nil {
@@ -59,13 +61,14 @@ func (s *Servico) Expirar(ctx context.Context, id string) (*domain.Consentimento
 }
 
 // AutorizarDebito é a verificação que a etapa de débito deve chamar antes de
-// cobrar: devolve nil só para consentimento ATIVO dentro da vigência.
-func (s *Servico) AutorizarDebito(ctx context.Context, id string) error {
+// cobrar: devolve nil só para consentimento ATIVO dentro da vigência e valor
+// entre 1 centavo e o máximo autorizado.
+func (s *Servico) AutorizarDebito(ctx context.Context, id string, valorCentavos int64) error {
 	consentimento, err := s.repositorio.Buscar(ctx, id)
 	if err != nil {
 		return fmt.Errorf("buscar consentimento %s: %w", id, err)
 	}
-	return consentimento.AutorizarDebito(s.agora())
+	return consentimento.AutorizarDebito(s.agora(), valorCentavos)
 }
 
 func (s *Servico) transitar(ctx context.Context, id string, operacao func(*domain.Consentimento, time.Time) error) (*domain.Consentimento, error) {
