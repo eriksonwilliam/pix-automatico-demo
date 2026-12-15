@@ -21,6 +21,8 @@ var (
 	ctx      = context.Background()
 )
 
+const valorFicticio int64 = 12_990
+
 type relogioControlado struct{ agora time.Time }
 
 func (r *relogioControlado) Agora() time.Time { return r.agora }
@@ -92,7 +94,7 @@ func TestRevogacaoBloqueiaDebitosFuturos(t *testing.T) {
 		t.Fatalf("Confirmar: %v", err)
 	}
 	c.relogio.agora = time.Date(2027, 3, 10, 9, 0, 0, 0, time.UTC)
-	if err := c.servico.AutorizarDebito(ctx, id); err != nil {
+	if err := c.servico.AutorizarDebito(ctx, id, valorFicticio); err != nil {
 		t.Fatalf("débito antes da revogação deveria ser autorizado: %v", err)
 	}
 
@@ -103,7 +105,7 @@ func TestRevogacaoBloqueiaDebitosFuturos(t *testing.T) {
 
 	for _, agora := range []time.Time{c.relogio.agora, time.Date(2027, 4, 10, 9, 0, 0, 0, time.UTC), fim.Add(-time.Second)} {
 		c.relogio.agora = agora
-		if err := c.servico.AutorizarDebito(ctx, id); !errors.Is(err, domain.ErrConsentimentoRevogado) {
+		if err := c.servico.AutorizarDebito(ctx, id, valorFicticio); !errors.Is(err, domain.ErrConsentimentoRevogado) {
 			t.Errorf("débito em %s = %v, quer ErrConsentimentoRevogado", agora, err)
 		}
 	}
@@ -124,7 +126,7 @@ func TestExpiracaoBloqueiaDebitosMesmoSemExpirarExplicito(t *testing.T) {
 	}
 
 	c.relogio.agora = fim
-	if err := c.servico.AutorizarDebito(ctx, id); !errors.Is(err, domain.ErrConsentimentoExpirado) {
+	if err := c.servico.AutorizarDebito(ctx, id, valorFicticio); !errors.Is(err, domain.ErrConsentimentoExpirado) {
 		t.Fatalf("débito no fim da vigência sem Expirar = %v, quer ErrConsentimentoExpirado", err)
 	}
 	if _, err := c.servico.Revogar(ctx, id); !errors.Is(err, domain.ErrTransicaoInvalida) {
@@ -135,11 +137,27 @@ func TestExpiracaoBloqueiaDebitosMesmoSemExpirarExplicito(t *testing.T) {
 		t.Fatalf("Expirar: %v", err)
 	}
 	c.relogio.agora = fim.AddDate(1, 0, 0)
-	if err := c.servico.AutorizarDebito(ctx, id); !errors.Is(err, domain.ErrConsentimentoExpirado) {
+	if err := c.servico.AutorizarDebito(ctx, id, valorFicticio); !errors.Is(err, domain.ErrConsentimentoExpirado) {
 		t.Errorf("débito após Expirar = %v, quer ErrConsentimentoExpirado", err)
 	}
 	if got := fmt.Sprint(estadosDaTrilha(c.persistido(t, id))); got != "[PENDENTE ATIVO EXPIRADO]" {
 		t.Errorf("trilha = %s", got)
+	}
+}
+
+func TestValorAcimaDoLimiteRejeitadoAntesDoDebito(t *testing.T) {
+	c := novoCenario(memoria.NovoRepositorio())
+	id := c.criar(t)
+	if _, err := c.servico.Confirmar(ctx, id); err != nil {
+		t.Fatalf("Confirmar: %v", err)
+	}
+	c.relogio.agora = time.Date(2027, 3, 10, 9, 0, 0, 0, time.UTC)
+
+	if err := c.servico.AutorizarDebito(ctx, id, valorFicticio); err != nil {
+		t.Errorf("valor igual ao máximo = %v, quer nil", err)
+	}
+	if err := c.servico.AutorizarDebito(ctx, id, valorFicticio+1); !errors.Is(err, domain.ErrValorAcimaDoLimite) {
+		t.Errorf("máximo + 1 = %v, quer ErrValorAcimaDoLimite", err)
 	}
 }
 
@@ -154,7 +172,7 @@ func TestPendenteRevogadoNuncaAutorizaDebito(t *testing.T) {
 		t.Errorf("Confirmar revogado = %v, quer ErrTransicaoInvalida", err)
 	}
 	c.relogio.agora = time.Date(2027, 5, 1, 0, 0, 0, 0, time.UTC)
-	if err := c.servico.AutorizarDebito(ctx, id); !errors.Is(err, domain.ErrConsentimentoRevogado) {
+	if err := c.servico.AutorizarDebito(ctx, id, valorFicticio); !errors.Is(err, domain.ErrConsentimentoRevogado) {
 		t.Errorf("AutorizarDebito = %v, quer ErrConsentimentoRevogado", err)
 	}
 	if got := fmt.Sprint(estadosDaTrilha(c.persistido(t, id))); got != "[PENDENTE REVOGADO]" {
@@ -214,7 +232,7 @@ func TestIDInexistente(t *testing.T) {
 		"Confirmar":       func() error { _, err := c.servico.Confirmar(ctx, id); return err },
 		"Revogar":         func() error { _, err := c.servico.Revogar(ctx, id); return err },
 		"Expirar":         func() error { _, err := c.servico.Expirar(ctx, id); return err },
-		"AutorizarDebito": func() error { return c.servico.AutorizarDebito(ctx, id) },
+		"AutorizarDebito": func() error { return c.servico.AutorizarDebito(ctx, id, valorFicticio) },
 	}
 	for nome, operacao := range operacoes {
 		if err := operacao(); !errors.Is(err, domain.ErrConsentimentoNaoEncontrado) {
@@ -249,6 +267,7 @@ func TestExemplosFicticiosPercorremOCiclo(t *testing.T) {
 		RecebedorID         string    `json:"recebedorId"`
 		ValorMaximoCentavos int64     `json:"valorMaximoCentavos"`
 		Periodicidade       string    `json:"periodicidade"`
+		IntervaloDias       int       `json:"intervaloDias"`
 		Inicio              time.Time `json:"inicio"`
 		Fim                 time.Time `json:"fim"`
 	}
@@ -272,6 +291,7 @@ func TestExemplosFicticiosPercorremOCiclo(t *testing.T) {
 				RecebedorID:         e.RecebedorID,
 				ValorMaximoCentavos: e.ValorMaximoCentavos,
 				Periodicidade:       domain.Periodicidade(e.Periodicidade),
+				IntervaloDias:       e.IntervaloDias,
 				Vigencia:            domain.Vigencia{Inicio: e.Inicio, Fim: e.Fim},
 			})
 			if err != nil {
@@ -282,14 +302,17 @@ func TestExemplosFicticiosPercorremOCiclo(t *testing.T) {
 				t.Fatalf("Confirmar: %v", err)
 			}
 			c.relogio.agora = e.Inicio
-			if err := c.servico.AutorizarDebito(ctx, id); err != nil {
-				t.Errorf("débito no início da vigência: %v", err)
+			if err := c.servico.AutorizarDebito(ctx, id, e.ValorMaximoCentavos); err != nil {
+				t.Errorf("débito do valor máximo no início da vigência: %v", err)
+			}
+			if err := c.servico.AutorizarDebito(ctx, id, e.ValorMaximoCentavos+1); !errors.Is(err, domain.ErrValorAcimaDoLimite) {
+				t.Errorf("débito acima do máximo = %v, quer ErrValorAcimaDoLimite", err)
 			}
 			c.relogio.agora = e.Fim
 			if _, err := c.servico.Expirar(ctx, id); err != nil {
 				t.Fatalf("Expirar: %v", err)
 			}
-			if err := c.servico.AutorizarDebito(ctx, id); !errors.Is(err, domain.ErrConsentimentoExpirado) {
+			if err := c.servico.AutorizarDebito(ctx, id, valorFicticio); !errors.Is(err, domain.ErrConsentimentoExpirado) {
 				t.Errorf("débito após expirar = %v", err)
 			}
 		})

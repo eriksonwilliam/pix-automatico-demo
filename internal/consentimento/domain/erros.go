@@ -12,6 +12,7 @@ var (
 	ErrConsentimentoRevogado = errors.New("consentimento revogado")
 	ErrConsentimentoExpirado = errors.New("consentimento expirado")
 	ErrForaDaVigencia        = errors.New("instante anterior ao início da vigência")
+	ErrValorAcimaDoLimite    = errors.New("valor acima do máximo autorizado no consentimento")
 )
 
 // ErrConsentimentoNaoEncontrado é devolvido pelo repositório quando o ID não existe.
