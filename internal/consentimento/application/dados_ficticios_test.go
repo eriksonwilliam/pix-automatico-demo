@@ -20,8 +20,18 @@ var padroesProibidos = map[string]*regexp.Regexp{
 		`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`),
 }
 
+// fixturesDoRepositorio devolve as massas de teste de todos os módulos.
+func fixturesDoRepositorio(t *testing.T) []string {
+	t.Helper()
+	fixtures, err := filepath.Glob("../../*/*/testdata/*.json")
+	if err != nil || len(fixtures) < 2 {
+		t.Fatalf("fixtures não encontradas (%d): %v", len(fixtures), err)
+	}
+	return fixtures
+}
+
 func TestExemplosEDocumentacaoNaoTemDadoPessoal(t *testing.T) {
-	arquivos := []string{"testdata/consentimentos.json", "../../../README.md"}
+	arquivos := append(fixturesDoRepositorio(t), "../../../README.md")
 	documentos, err := filepath.Glob("../../../docs/*.md")
 	if err != nil || len(documentos) == 0 {
 		t.Fatalf("documentação não encontrada: %v", err)
@@ -41,23 +51,45 @@ func TestExemplosEDocumentacaoNaoTemDadoPessoal(t *testing.T) {
 	}
 }
 
+// Todo campo terminado em "Id", em qualquer fixture e em qualquer nível,
+// precisa ser um identificador fictício.
 func TestIdentificadoresDosExemplosSaoFicticios(t *testing.T) {
-	conteudo, err := os.ReadFile("testdata/consentimentos.json")
-	if err != nil {
-		t.Fatalf("ler exemplos: %v", err)
-	}
-	var exemplos []map[string]any
-	if err := json.Unmarshal(conteudo, &exemplos); err != nil {
-		t.Fatalf("decodificar exemplos: %v", err)
-	}
-	for i, exemplo := range exemplos {
-		for _, campo := range []string{"pagadorId", "recebedorId"} {
-			valor, _ := exemplo[campo].(string)
-			if !strings.Contains(valor, "-ficticio-") {
-				t.Errorf("exemplo %d: %s = %q não é identificador fictício", i, campo, valor)
-			}
+	for _, arquivo := range fixturesDoRepositorio(t) {
+		conteudo, err := os.ReadFile(arquivo)
+		if err != nil {
+			t.Fatalf("ler %s: %v", arquivo, err)
+		}
+		var raiz any
+		if err := json.Unmarshal(conteudo, &raiz); err != nil {
+			t.Fatalf("decodificar %s: %v", arquivo, err)
+		}
+		verificados := conferirIdentificadores(t, arquivo, raiz)
+		if strings.HasSuffix(arquivo, "consentimentos.json") && verificados == 0 {
+			t.Errorf("%s: nenhum identificador encontrado", arquivo)
 		}
 	}
+}
+
+func conferirIdentificadores(t *testing.T, arquivo string, valor any) int {
+	t.Helper()
+	verificados := 0
+	switch v := valor.(type) {
+	case []any:
+		for _, item := range v {
+			verificados += conferirIdentificadores(t, arquivo, item)
+		}
+	case map[string]any:
+		for campo, item := range v {
+			if texto, ehTexto := item.(string); ehTexto && strings.HasSuffix(campo, "Id") {
+				verificados++
+				if !strings.Contains(texto, "-ficticio-") {
+					t.Errorf("%s: %s = %q não é identificador fictício", arquivo, campo, texto)
+				}
+			}
+			verificados += conferirIdentificadores(t, arquivo, item)
+		}
+	}
+	return verificados
 }
 
 func TestPadroesProibidosDetectamDadoReal(t *testing.T) {
