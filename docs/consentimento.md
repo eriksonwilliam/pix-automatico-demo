@@ -9,6 +9,13 @@ Todos os identificadores usados nesta demo são fictícios, por exemplo
 `pagador-ficticio-001` e `recebedor-ficticio-academia`. Não há CPF, CNPJ,
 chave Pix nem conta.
 
+## Periodicidade
+
+`SEMANAL`, `MENSAL`, `TRIMESTRAL`, `SEMESTRAL`, `ANUAL` ou `PERSONALIZADA`.
+Na personalizada, `IntervaloDias` (maior ou igual a 1) define o espaçamento
+entre cobranças; nas demais ele deve ser zero. O cálculo das datas está em
+[agenda.md](agenda.md).
+
 ## Estados
 
 | Estado     | Significado                                              | Final |
@@ -58,11 +65,13 @@ Não existe operação que volte de `ATIVO` para `PENDENTE`.
 
 ## Bloqueio de débitos
 
-`AutorizarDebito(agora)` é a verificação que a etapa de débito deve chamar
-antes de cobrar. Ela não altera o consentimento e só devolve `nil` quando:
+`AutorizarDebito(agora, valorCentavos)` é a verificação que a etapa de
+débito deve chamar antes de cobrar. Ela não altera o consentimento e só
+devolve `nil` quando:
 
-- o estado é `ATIVO`; e
-- `inicio <= agora < fim`.
+- o estado é `ATIVO`;
+- `inicio <= agora < fim`; e
+- `0 < valorCentavos <= valorMaximoCentavos`.
 
 | Situação                               | Erro                        |
 |----------------------------------------|-----------------------------|
@@ -71,13 +80,16 @@ antes de cobrar. Ela não altera o consentimento e só devolve `nil` quando:
 | `EXPIRADO`                             | `ErrConsentimentoExpirado`  |
 | `ATIVO` com `agora >= fim`             | `ErrConsentimentoExpirado`  |
 | `ATIVO` com `agora < inicio`           | `ErrForaDaVigencia`         |
+| valor acima do máximo                  | `ErrValorAcimaDoLimite`     |
+| valor zero ou negativo                 | `ErroValidacao`             |
 
 A expiração bloqueia débitos mesmo que `Expirar` nunca seja chamado: a
 vigência é conferida em toda autorização. `Expirar` existe para que o fim
 da vigência fique registrado na trilha.
 
-A checagem de valor contra o valor máximo não faz parte desta etapa; ela
-pertence à agenda e ao débito.
+As checagens são feitas nessa ordem: estado, vigência, valor. A regra de
+valor também está exposta como `ValidarValor`, usada pela agenda para
+rejeitar um valor previsto acima do limite já na geração.
 
 ## Trilha de auditoria
 
