@@ -55,7 +55,9 @@ Operação recusada não altera estado, tentativas nem trilha.
 ## Tentativas
 
 Cada tentativa é um registro auditável:
-`Tentativa{Numero, IniciadaEm, ConcluidaEm, Resultado, Motivo, Detalhe}`.
+`Tentativa{Numero, Chave, Reenvios, IniciadaEm, ConcluidaEm, Resultado, Motivo, Detalhe, TransacaoID}`.
+`Chave` é a chave de idempotência da tentativa lógica e `TransacaoID`
+identifica a execução no processador (ver [idempotencia.md](idempotencia.md)).
 
 | Resultado                      | Efeito                                         |
 |--------------------------------|------------------------------------------------|
@@ -63,7 +65,8 @@ Cada tentativa é um registro auditável:
 | `RECUSA_DEFINITIVA`            | `RECUSADO`, sem retentativa                    |
 | `FALHA_TEMPORARIA`             | retentativa, se couber (ver abaixo)            |
 | `BLOQUEADA_PELO_CONSENTIMENTO` | `RECUSADO`; o processador não é chamado        |
-| `INDETERMINADO`                | continua `PROCESSANDO`, sem retentativa        |
+| `INDETERMINADO`                | continua `PROCESSANDO`; reenvio da mesma chave ou consulta |
+| `NAO_RECEBIDO_PELO_PROCESSADOR`| `EXPIRADO`; a consulta não encontrou a chave   |
 
 Motivos fictícios:
 
@@ -93,47 +96,65 @@ processador não é chamado e o débito é recusado.
 
 ## Resultado indeterminado
 
-Quando o processador responde com erro (timeout, falha de comunicação), não
-se sabe se o débito saiu. Retentar poderia cobrar duas vezes. Por isso a
-tentativa fica `INDETERMINADO`, o débito permanece em `PROCESSANDO` e nenhuma
-nova tentativa é feita automaticamente. Resolver esse caso exige a chave de
-idempotência, que é a próxima etapa.
+Quando o processador responde com erro (timeout, falha de comunicação,
+requisição com a mesma chave em andamento), não se sabe se o débito saiu. A
+tentativa fica `INDETERMINADO` e o débito permanece em `PROCESSANDO`. A
+resolução usa a chave de idempotência, descrita em
+[idempotencia.md](idempotencia.md):
+
+- **dentro da janela**, a próxima execução reenvia **a mesma chave**, como a
+  mesma tentativa lógica: não consome tentativa nem espera o intervalo, mas
+  exige o consentimento autorizando, porque o reenvio pode executar pela
+  primeira vez. Sem autorização, nada é enviado e o débito aguarda o fim da
+  janela;
+- **depois da janela**, não se reenvia: só se consulta a chave. Encontrada,
+  vale a resposta original; não encontrada, o débito vai para `EXPIRADO`.
 
 ## Como não se cobra duas vezes
 
-1. **Um débito por cobrança**: agendar de novo a mesma cobrança devolve
-   `ErrDebitoJaAgendado`.
+1. **Um débito por cobrança**: agendar de novo a mesma cobrança com os
+   mesmos dados devolve o débito existente; com dados diferentes, devolve
+   `ErroConflito` (`ErrConflitoIdempotencia`) apontando o campo.
 2. **`PROCESSANDO` é gravado antes de chamar o processador.** Se a gravação
    falhar, o processador não é chamado.
 3. **Controle otimista de versão**: das execuções concorrentes que leram o
    mesmo débito, só uma grava `PROCESSANDO`; as outras recebem
    `ErrConflitoDeVersao` ou `ErrTentativaEmAndamento` e não chamam o
    processador.
-4. **Estado final e resultado indeterminado nunca voltam ao processador.**
+4. **Estado final nunca volta ao processador**, e o indeterminado só volta
+   com a mesma chave.
+5. **O processador é idempotente por chave**: repetir a chave devolve a
+   resposta original sem executar de novo.
 
 Se a gravação do resultado falhar depois da chamada, o débito fica em
-`PROCESSANDO` com a tentativa aberta: o mesmo tratamento do indeterminado.
+`PROCESSANDO` com a tentativa aberta, sem resultado registrado.
 
 ## Execução
 
-`Executar(ctx, debitoID)` faz no máximo uma tentativa no instante do relógio
-injetado:
+`Executar(ctx, debitoID)` faz no máximo uma ida ao processador no instante
+do relógio injetado:
 
-1. `AGENDADO` com a janela encerrada: expira, sem tentativa;
-2. consentimento não autoriza: tentativa bloqueada, `RECUSADO`;
-3. senão: grava `PROCESSANDO`, chama o processador e grava o resultado.
+1. indeterminado com a janela encerrada: consulta a chave;
+2. `AGENDADO` com a janela encerrada: expira, sem tentativa;
+3. indeterminado dentro da janela: reenvia a mesma chave, se o consentimento
+   autorizar;
+4. consentimento não autoriza: tentativa bloqueada, `RECUSADO`;
+5. senão: grava `PROCESSANDO`, chama o processador e grava o resultado.
 
 Não há agendador real; quem chama `Executar` decide quando.
 
 ## Processador simulado
 
-`infrastructure/simulado` mantém saldos fictícios por pagador:
+`infrastructure/simulado` mantém saldos fictícios por pagador e é
+idempotente por chave (ver [idempotencia.md](idempotencia.md)):
 
 - conta encerrada fictícia: recusa definitiva;
 - saldo menor que o valor: falha temporária (`SALDO_INSUFICIENTE`);
 - `SimularIndisponibilidade(n)`: as próximas `n` chamadas respondem com falha
   temporária;
 - contexto encerrado: erro, que vira resultado indeterminado;
+- `NaoReceberProximas(n)`: a requisição se perde antes de chegar;
+- `PerderProximasRespostas(n)`: o débito acontece, mas a resposta se perde;
 - senão: debita o saldo e responde sucesso.
 
 `Depositar` simula dinheiro que chega entre tentativas. As contas usadas nos

@@ -17,6 +17,7 @@ func novoDebito(t *testing.T) *domain.Debito {
 	d, err := domain.Novo(domain.DadosDebito{
 		ID:              "consentimento-ficticio-001/2",
 		ConsentimentoID: "consentimento-ficticio-001",
+		Competencia:     instante.AddDate(0, 0, -2),
 		ValorCentavos:   12_990,
 		JanelaInicio:    instante,
 		JanelaFim:       instante.AddDate(0, 0, 2),
