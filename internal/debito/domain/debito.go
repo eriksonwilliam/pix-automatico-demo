@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -43,6 +44,25 @@ type Chave struct {
 
 func (c Chave) String() string {
 	return fmt.Sprintf("%s:%s:%d", c.ConsentimentoID, c.Competencia.Format(time.DateOnly), c.TentativaLogica)
+}
+
+var formatoDaChave = regexp.MustCompile(`^(.+):(\d{4}-\d{2}-\d{2}):([1-9]\d*)$`)
+
+// LerChave é o inverso de String.
+func LerChave(texto string) (Chave, error) {
+	partes := formatoDaChave.FindStringSubmatch(texto)
+	if partes == nil {
+		return Chave{}, &consentimento.ErroValidacao{Campo: "chave", Motivo: fmt.Sprintf("%q fora do formato consentimento:competência:tentativa", texto)}
+	}
+	competencia, err := time.Parse(time.DateOnly, partes[2])
+	if err != nil {
+		return Chave{}, &consentimento.ErroValidacao{Campo: "chave", Motivo: fmt.Sprintf("%q com competência inexistente", texto)}
+	}
+	tentativa, err := strconv.Atoi(partes[3])
+	if err != nil {
+		return Chave{}, &consentimento.ErroValidacao{Campo: "chave", Motivo: fmt.Sprintf("%q com tentativa grande demais", texto)}
+	}
+	return Chave{ConsentimentoID: partes[1], Competencia: competencia, TentativaLogica: tentativa}, nil
 }
 
 // Tentativa é o registro auditável de cada ida (ou não) ao processador.

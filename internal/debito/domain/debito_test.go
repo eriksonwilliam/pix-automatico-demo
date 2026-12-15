@@ -505,6 +505,28 @@ func TestChaveDeIdempotencia(t *testing.T) {
 	}
 }
 
+func TestLerChave(t *testing.T) {
+	for _, original := range []Chave{
+		{ConsentimentoID: "consentimento-ficticio-001", Competencia: time.Date(2027, 2, 28, 0, 0, 0, 0, time.UTC), TentativaLogica: 1},
+		{ConsentimentoID: "consentimento:ficticio:2027-01-01:9", Competencia: time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC), TentativaLogica: 12},
+	} {
+		lida, err := LerChave(original.String())
+		if err != nil || lida != original {
+			t.Errorf("LerChave(%q) = %+v, %v", original, lida, err)
+		}
+	}
+	for _, invalida := range []string{
+		"", "chave-ilegivel", ":2027-02-28:1", "c:2027-02-28", "c:2027-2-28:1", "c:2027-02-28:0", "c:2027-02-28:01", "c:2027-02-28:-1",
+		"c:2027-02-30:1", "c:2027-02-28:99999999999999999999",
+	} {
+		_, err := LerChave(invalida)
+		var erroValidacao *consentimento.ErroValidacao
+		if !errors.As(err, &erroValidacao) || erroValidacao.Campo != "chave" {
+			t.Errorf("LerChave(%q): %v; quer *ErroValidacao em chave", invalida, err)
+		}
+	}
+}
+
 func TestImpressaoDe(t *testing.T) {
 	dados := dadosFicticios()
 	comHorario := dados
