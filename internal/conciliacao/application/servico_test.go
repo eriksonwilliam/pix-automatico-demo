@@ -69,7 +69,10 @@ func novoCenario(t *testing.T, saldos map[string]int64) *cenario {
 	c.consentimentos = consentimentoapp.NovoServico(repositorio, relogio, sequencial("consentimento"))
 	c.agenda = agendaapp.NovoServico(repositorio, agenda.NovoCalendario(nil), relogio)
 	c.processador = simulado.NovoProcessador(saldos, nil, armazem, sequencial("transacao"), relogio)
-	c.debitos = debitoapp.NovoServico(debitomemoria.NovoRepositorio(), repositorio, c.processador, relogio)
+	c.debitos, err = debitoapp.NovoServico(debitomemoria.NovoRepositorio(), repositorio, c.processador, time.Minute, relogio)
+	if err != nil {
+		t.Fatalf("NovoServico: %v", err)
+	}
 	c.conciliacao = application.NovoServico(c.esperados, c.processador, c.relatorios, relogio)
 	return c
 }

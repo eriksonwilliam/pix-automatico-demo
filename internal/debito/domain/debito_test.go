@@ -657,3 +657,68 @@ func TestResolverPorConsultaRecusas(t *testing.T) {
 		t.Error("consulta recusada alterou o débito")
 	}
 }
+
+func TestAssumirAbandono(t *testing.T) {
+	const prazo = time.Minute
+	reenviada := primeira.Add(time.Hour)
+	aberta := func(t *testing.T) *Debito {
+		d := novoAgendado(t)
+		exigir(t, d.IniciarTentativa(primeira))
+		return d
+	}
+	casos := []struct {
+		nome       string
+		preparar   func(*testing.T) *Debito
+		agora      time.Time
+		abandonada bool
+	}{
+		{"um instante antes do prazo", aberta, primeira.Add(prazo - time.Nanosecond), false},
+		{"exatamente no prazo", aberta, primeira.Add(prazo), true},
+		{"depois da janela", aberta, encerramento.Add(umDia), true},
+		{"reenvio conta prazo novo", func(t *testing.T) *Debito {
+			d := aberta(t)
+			exigir(t, d.RegistrarResultado(primeira, semResposta))
+			exigir(t, d.RetomarTentativa(reenviada))
+			return d
+		}, reenviada.Add(prazo - time.Nanosecond), false},
+		{"reenvio também abandonado", func(t *testing.T) *Debito {
+			d := aberta(t)
+			exigir(t, d.RegistrarResultado(primeira, semResposta))
+			exigir(t, d.RetomarTentativa(reenviada))
+			return d
+		}, reenviada.Add(prazo), true},
+		{"sem tentativa", novoAgendado, encerramento, false},
+		{"já indeterminada", func(t *testing.T) *Debito {
+			d := aberta(t)
+			exigir(t, d.RegistrarResultado(primeira, semResposta))
+			return d
+		}, encerramento, false},
+		{"concluído", func(t *testing.T) *Debito {
+			d := aberta(t)
+			exigir(t, d.RegistrarResultado(primeira, sucesso))
+			return d
+		}, encerramento, false},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nome, func(t *testing.T) {
+			d := caso.preparar(t)
+			antes := d.Clonar()
+
+			d.AssumirAbandono(caso.agora.In(saoPaulo), prazo)
+
+			if !caso.abandonada {
+				if !reflect.DeepEqual(d, antes) {
+					t.Fatalf("débito alterado: %+v", d.Tentativas())
+				}
+				return
+			}
+			anterior, atual := antes.Tentativas()[0], d.Tentativas()[0]
+			quer := anterior
+			quer.ConcluidaEm, quer.Resultado, quer.Motivo = caso.agora, ResultadoIndeterminado, MotivoResultadoDesconhecido
+			quer.Detalhe = "resultado não registrado dentro do prazo de resposta"
+			if atual != quer || !d.Indeterminado() || !reflect.DeepEqual(d.Trilha(), antes.Trilha()) {
+				t.Errorf("tentativa = %+v, quer %+v", atual, quer)
+			}
+		})
+	}
+}

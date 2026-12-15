@@ -52,7 +52,7 @@ func novaDemo(saldos map[string]int64, ttl time.Duration) *demo {
 	d.processador = simulado.NovoProcessador(saldos, nil, armazem, sequencial("transacao"), relogio)
 	d.consentimentos = consentimentoapp.NovoServico(repositorio, relogio, sequencial("consentimento"))
 	d.agenda = agendaapp.NovoServico(repositorio, agenda.NovoCalendario(nil), relogio)
-	d.debitos = debitoapp.NovoServico(debitomemoria.NovoRepositorio(), repositorio, d.processador, relogio)
+	d.debitos = exigir(debitoapp.NovoServico(debitomemoria.NovoRepositorio(), repositorio, d.processador, time.Minute, relogio))
 	d.conciliacao = conciliacaoapp.NovoServico(d.esperados, d.processador, conciliacaomemoria.NovosRelatorios(), relogio)
 	return d
 }

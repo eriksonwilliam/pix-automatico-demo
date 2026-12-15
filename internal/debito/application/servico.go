@@ -17,11 +17,19 @@ type Servico struct {
 	debitos        Repositorio
 	consentimentos Consentimentos
 	processador    ProcessadorDebito
+	prazoResposta  time.Duration
 	agora          func() time.Time
 }
 
-func NovoServico(debitos Repositorio, consentimentos Consentimentos, processador ProcessadorDebito, agora func() time.Time) *Servico {
-	return &Servico{debitos: debitos, consentimentos: consentimentos, processador: processador, agora: agora}
+// NovoServico exige prazoResposta, sem valor padrão: depois dele, uma
+// tentativa sem resultado registrado é considerada abandonada. Precisa ser
+// maior que o tempo máximo de uma ida ao processador; se for menor, uma
+// tentativa ainda em andamento é tratada como abandonada.
+func NovoServico(debitos Repositorio, consentimentos Consentimentos, processador ProcessadorDebito, prazoResposta time.Duration, agora func() time.Time) (*Servico, error) {
+	if prazoResposta <= 0 {
+		return nil, &consentimento.ErroValidacao{Campo: "prazoResposta", Motivo: "deve ser maior que zero"}
+	}
+	return &Servico{debitos: debitos, consentimentos: consentimentos, processador: processador, prazoResposta: prazoResposta, agora: agora}, nil
 }
 
 // Agendar cria o débito de uma cobrança da agenda. É idempotente pelo ID da
@@ -73,6 +81,8 @@ func (s *Servico) existente(ctx context.Context, dados domain.DadosDebito) (*dom
 }
 
 // Executar faz no máximo uma ida ao processador no instante atual:
+//   - tentativa sem resultado depois do prazo de resposta: passa a ser
+//     indeterminada; antes do prazo, devolve ErrTentativaEmAndamento;
 //   - tentativa indeterminada dentro da janela: reenvia a mesma chave;
 //   - tentativa indeterminada depois da janela: só consulta a chave;
 //   - janela encerrada com o débito AGENDADO: expira, sem tentativa;
@@ -89,6 +99,9 @@ func (s *Servico) Executar(ctx context.Context, id string) (*domain.Debito, erro
 		return nil, fmt.Errorf("buscar débito %s: %w", id, err)
 	}
 	agora := s.agora()
+	// Não precisa ser gravado à parte: se esta execução também parar, a
+	// próxima chega à mesma conclusão.
+	debito.AssumirAbandono(agora, s.prazoResposta)
 	if debito.Indeterminado() && !agora.Before(debito.Encerramento()) {
 		return s.consultar(ctx, debito, versao, agora)
 	}

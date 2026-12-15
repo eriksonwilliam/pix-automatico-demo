@@ -1,26 +1,47 @@
 package application_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
 	"testing"
 	"time"
 
+	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/application"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/domain"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/infrastructure/memoria"
 )
 
+// repositorioInstavel falha ao gravar quando falhar está ligado.
+type repositorioInstavel struct {
+	application.Repositorio
+	falhar func() bool
+}
+
+func (r *repositorioInstavel) Atualizar(ctx context.Context, debito *domain.Debito, versao int) error {
+	if r.falhar() {
+		return errGravacaoFicticia
+	}
+	return r.Repositorio.Atualizar(ctx, debito, versao)
+}
+
+var errGravacaoFicticia = errors.New("falha fictícia de gravação")
+
 // Propriedade: com política, saldo, revogação, respostas perdidas,
-// requisições que não chegam e indisponibilidade sorteados, cada cobrança é
+// requisições que não chegam, indisponibilidade e falhas de gravação
+// sorteados, cada cobrança é
 // debitada no máximo uma vez; o processador executa no máximo uma vez por
 // tentativa lógica, nunca depois da revogação; e, resolvido o fim da janela,
 // o débito está CONCLUIDO se e somente se o valor saiu da conta fictícia.
 func TestPropriedade_cadaCobrancaEhDebitadaNoMaximoUmaVez(t *testing.T) {
 	sorteio := rand.New(rand.NewPCG(8, 8))
+	tentativasAbertas := 0
 	for rodada := range 300 {
 		processador := novoSimulado(t, map[string]int64{pagadorComSaldo: sorteio.Int64N(2 * valorPrevisto)}, nil)
-		c := novoCenario(memoria.NovoRepositorio(), processador)
+		instavel := true
+		repositorio := &repositorioInstavel{Repositorio: memoria.NovoRepositorio(), falhar: func() bool { return instavel && sorteio.IntN(5) == 0 }}
+		c := novoCenario(repositorio, processador)
 		politica := domain.Politica{MaxTentativas: 1 + sorteio.IntN(5), Intervalo: time.Duration(1+sorteio.IntN(30)) * time.Hour}
 		id, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politica)
 
@@ -46,6 +67,9 @@ func TestPropriedade_cadaCobrancaEhDebitadaNoMaximoUmaVez(t *testing.T) {
 			}
 			execucoesAntes := processador.Execucoes()
 			_, _ = c.debitos.Executar(ctx, id)
+			if debito, _, _ := repositorio.Buscar(ctx, id); debito.Estado() == domain.EstadoProcessando && !debito.Indeterminado() {
+				tentativasAbertas++
+			}
 			if revogado && processador.Execucoes() != execucoesAntes {
 				t.Fatalf("rodada %d: processador executou depois da revogação", rodada)
 			}
@@ -54,7 +78,12 @@ func TestPropriedade_cadaCobrancaEhDebitadaNoMaximoUmaVez(t *testing.T) {
 			}
 		}
 
+		instavel = false
 		c.agora = aposJanela
+		if agora.After(aposJanela) {
+			c.agora = agora
+		}
+		c.agora = c.agora.Add(prazoResposta)
 		if _, err := c.debitos.Executar(ctx, id); err != nil && !errors.Is(err, domain.ErrTransicaoInvalida) {
 			t.Fatalf("rodada %d: resolução depois da janela: %v", rodada, err)
 		}
@@ -75,5 +104,8 @@ func TestPropriedade_cadaCobrancaEhDebitadaNoMaximoUmaVez(t *testing.T) {
 				t.Fatalf("%s: chave da tentativa %d = %q", contexto, i+1, tentativa.Chave)
 			}
 		}
+	}
+	if tentativasAbertas == 0 {
+		t.Error("nenhuma rodada deixou tentativa sem resultado registrado")
 	}
 }

@@ -30,6 +30,7 @@ const (
 	pagadorSemSaldo     = "pagador-ficticio-002"
 	pagadorContaFechada = "pagador-ficticio-003"
 	valorPrevisto       = int64(12_990)
+	prazoResposta       = time.Minute
 )
 
 var (
@@ -111,7 +112,11 @@ func novoCenario(repositorio application.Repositorio, processador application.Pr
 		{Data: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), Nome: "Dia Fictício da Fundação da Demo"},
 	})
 	c.agenda = agendaapp.NovoServico(consentimentos, calendario, relogio)
-	c.debitos = application.NovoServico(repositorio, consentimentos, processador, relogio)
+	debitos, err := application.NovoServico(repositorio, consentimentos, processador, prazoResposta, relogio)
+	if err != nil {
+		panic(err)
+	}
+	c.debitos = debitos
 	return c
 }
 

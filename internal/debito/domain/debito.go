@@ -260,7 +260,7 @@ func (d *Debito) BloquearTentativa(agora time.Time, detalhe string) error {
 
 // RegistrarResultado fecha a tentativa em andamento. Só falha temporária
 // devolve o débito para AGENDADO; resultado indeterminado o mantém em
-// PROCESSANDO, sem retentativa automática.
+// PROCESSANDO, até ser resolvido por reenvio ou consulta da mesma chave.
 func (d *Debito) RegistrarResultado(agora time.Time, resultado ResultadoProcessamento) error {
 	agora = agora.UTC()
 	if d.estado != EstadoProcessando {
@@ -277,6 +277,28 @@ func (d *Debito) RegistrarResultado(agora time.Time, resultado ResultadoProcessa
 	}
 	d.aplicarResultado(OperacaoRegistrarResultado, atual, agora, resultado)
 	return nil
+}
+
+// AssumirAbandono torna indeterminada uma tentativa aberta cujo resultado não
+// foi registrado em até prazo depois do último envio. O registro de uma
+// tentativa abandonada é igual ao de uma em andamento; só o tempo as separa.
+// Antes do prazo, ou sem tentativa aberta, não faz nada.
+func (d *Debito) AssumirAbandono(agora time.Time, prazo time.Duration) {
+	agora = agora.UTC()
+	if d.estado != EstadoProcessando {
+		return
+	}
+	atual := &d.tentativas[len(d.tentativas)-1]
+	// Com a tentativa aberta, o último evento é o envio ou o reenvio;
+	// IniciadaEm não serve, porque não muda no reenvio.
+	ultimoEnvio := d.trilha[len(d.trilha)-1].Instante
+	if atual.Concluida() || agora.Before(ultimoEnvio.Add(prazo)) {
+		return
+	}
+	atual.ConcluidaEm = agora
+	atual.Resultado = ResultadoIndeterminado
+	atual.Motivo = MotivoResultadoDesconhecido
+	atual.Detalhe = "resultado não registrado dentro do prazo de resposta"
 }
 
 // RetomarTentativa reabre uma tentativa indeterminada para reenviar a mesma
@@ -298,7 +320,7 @@ func (d *Debito) RetomarTentativa(agora time.Time) error {
 
 // ResolverPorConsulta encerra uma tentativa indeterminada depois da janela,
 // com o resultado guardado para a chave. resultado nil significa que a chave
-// não foi encontrada: o processador nunca recebeu a requisição.
+// não foi encontrada: nunca chegou ao processador ou já venceu.
 func (d *Debito) ResolverPorConsulta(agora time.Time, resultado *ResultadoProcessamento) error {
 	agora = agora.UTC()
 	if !d.Indeterminado() {
