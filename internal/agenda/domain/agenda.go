@@ -56,9 +56,9 @@ func ProximasCobrancas(c *consentimento.Consentimento, calendario Calendario, pa
 		return nil, &consentimento.ErroValidacao{Campo: "quantidade", Motivo: "deve ser maior que zero"}
 	}
 
-	ancora := dataCivil(c.Vigencia().Inicio)
-	limite := dataCivil(c.Vigencia().Fim)
-	desde := dataCivil(aPartirDe)
+	ancora := DataCivil(c.Vigencia().Inicio)
+	limite := DataCivil(c.Vigencia().Fim)
+	desde := DataCivil(aPartirDe)
 	var cobrancas []Cobranca
 	for k := 0; len(cobrancas) < quantidade; k++ {
 		nominal := dataNominal(ancora, c.Periodicidade(), c.IntervaloDias(), k)

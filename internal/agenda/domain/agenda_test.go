@@ -333,7 +333,7 @@ func TestPropriedade_agendaCoerente(t *testing.T) {
 	sorteio := rand.New(rand.NewPCG(4, 4))
 	for range 400 {
 		c, calendario, parametros := cenarioSorteado(t, sorteio)
-		limite := dataCivil(c.Vigencia().Fim)
+		limite := DataCivil(c.Vigencia().Fim)
 
 		cobrancas, err := ProximasCobrancas(c, calendario, parametros, c.Vigencia().Inicio, 10_000)
 		if err != nil {
@@ -394,7 +394,7 @@ func TestPropriedade_recorteEhTrechoDaAgendaCompleta(t *testing.T) {
 
 		var quer []Cobranca
 		for _, cobranca := range completa {
-			if !cobranca.DataPrevista.Before(dataCivil(aPartirDe)) && len(quer) < quantidade {
+			if !cobranca.DataPrevista.Before(DataCivil(aPartirDe)) && len(quer) < quantidade {
 				quer = append(quer, cobranca)
 			}
 		}

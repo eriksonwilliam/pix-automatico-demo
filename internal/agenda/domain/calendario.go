@@ -17,13 +17,13 @@ type Calendario struct {
 func NovoCalendario(feriados []Feriado) Calendario {
 	porData := make(map[string]string, len(feriados))
 	for _, feriado := range feriados {
-		porData[dataCivil(feriado.Data).Format(time.DateOnly)] = feriado.Nome
+		porData[DataCivil(feriado.Data).Format(time.DateOnly)] = feriado.Nome
 	}
 	return Calendario{feriados: porData}
 }
 
 func (c Calendario) EhDiaUtil(data time.Time) bool {
-	dia := dataCivil(data)
+	dia := DataCivil(data)
 	if dia.Weekday() == time.Saturday || dia.Weekday() == time.Sunday {
 		return false
 	}
@@ -34,16 +34,16 @@ func (c Calendario) EhDiaUtil(data time.Time) bool {
 // ProximoDiaUtil devolve a própria data, se for dia útil, ou o primeiro dia
 // útil seguinte.
 func (c Calendario) ProximoDiaUtil(data time.Time) time.Time {
-	dia := dataCivil(data)
+	dia := DataCivil(data)
 	for !c.EhDiaUtil(dia) {
 		dia = dia.AddDate(0, 0, 1)
 	}
 	return dia
 }
 
-// dataCivil reduz um instante ao seu dia em UTC, representado à meia-noite.
+// DataCivil reduz um instante ao seu dia em UTC, representado à meia-noite.
 // Toda a agenda trabalha com dias, não com horários.
-func dataCivil(instante time.Time) time.Time {
+func DataCivil(instante time.Time) time.Time {
 	utc := instante.UTC()
 	return time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 }

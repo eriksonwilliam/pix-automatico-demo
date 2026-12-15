@@ -1,0 +1,10 @@
+{
+  "saldos": [
+    {"pagadorId": "pagador-ficticio-001", "saldoCentavos": 50000},
+    {"pagadorId": "pagador-ficticio-002", "saldoCentavos": 0},
+    {"pagadorId": "pagador-ficticio-003", "saldoCentavos": 99000}
+  ],
+  "contasEncerradas": [
+    {"pagadorId": "pagador-ficticio-003"}
+  ]
+}
