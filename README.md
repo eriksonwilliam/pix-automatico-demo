@@ -9,7 +9,7 @@ Demonstrar, de forma simplificada e auditável, como uma cobrança recorrente au
 ## Como funciona
 
 ```mermaid
-flowchart LR
+flowchart TD
     C[Consentimento] -->|ativo| A[Agenda]
     A -->|cobranças| D[Débito]
     C -->|autoriza cada execução| D
