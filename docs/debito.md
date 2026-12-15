@@ -157,6 +157,9 @@ idempotente por chave (ver [idempotencia.md](idempotencia.md)):
 - `PerderProximasRespostas(n)`: o débito acontece, mas a resposta se perde;
 - senão: debita o saldo e responde sucesso.
 
+`Lancamentos` devolve o extrato fictício, com uma linha por débito que saiu
+da conta; é a entrada da [conciliação](conciliacao.md).
+
 `Depositar` simula dinheiro que chega entre tentativas. As contas usadas nos
 testes estão em `internal/debito/application/testdata/contas_ficticias.json`.
 
