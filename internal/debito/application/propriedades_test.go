@@ -1,100 +1,79 @@
 package application_test
 
 import (
-	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"testing"
 	"time"
 
-	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/application"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/domain"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/infrastructure/memoria"
 )
 
-// processadorSorteado responde ao acaso e guarda o instante de cada chamada.
-type processadorSorteado struct {
-	sorteio   *rand.Rand
-	agora     func() time.Time
-	instantes []time.Time
-	sucessos  int
-}
-
-func (p *processadorSorteado) Processar(context.Context, application.Solicitacao) (application.Resposta, error) {
-	p.instantes = append(p.instantes, p.agora())
-	switch p.sorteio.IntN(5) {
-	case 0:
-		p.sucessos++
-		return application.Resposta{Resultado: domain.ResultadoSucesso}, nil
-	case 1:
-		return application.Resposta{Resultado: domain.ResultadoRecusaDefinitiva, Motivo: domain.MotivoContaEncerradaFicticia}, nil
-	case 2:
-		return application.Resposta{}, context.DeadlineExceeded
-	}
-	return application.Resposta{Resultado: domain.ResultadoFalhaTemporaria, Motivo: domain.MotivoSaldoInsuficiente}, nil
-}
-
-// Propriedade: com respostas, política, revogação e relógio sorteados, o
-// processador nunca é chamado mais que MaxTentativas vezes, nunca fora da
-// janela, nunca antes do intervalo, nunca depois da revogação e nunca depois
-// de um estado final; e há no máximo um sucesso.
-func TestPropriedade_retentativasRespeitamLimiteJanelaEConsentimento(t *testing.T) {
-	sorteio := rand.New(rand.NewPCG(7, 7))
+// Propriedade: com política, saldo, revogação, respostas perdidas,
+// requisições que não chegam e indisponibilidade sorteados, cada cobrança é
+// debitada no máximo uma vez; o processador executa no máximo uma vez por
+// tentativa lógica, nunca depois da revogação; e, resolvido o fim da janela,
+// o débito está CONCLUIDO se e somente se o valor saiu da conta fictícia.
+func TestPropriedade_cadaCobrancaEhDebitadaNoMaximoUmaVez(t *testing.T) {
+	sorteio := rand.New(rand.NewPCG(8, 8))
 	for rodada := range 300 {
-		processador := &processadorSorteado{sorteio: sorteio}
+		processador := novoSimulado(t, map[string]int64{pagadorComSaldo: sorteio.Int64N(2 * valorPrevisto)}, nil)
 		c := novoCenario(memoria.NovoRepositorio(), processador)
-		processador.agora = func() time.Time { return c.agora }
 		politica := domain.Politica{MaxTentativas: 1 + sorteio.IntN(5), Intervalo: time.Duration(1+sorteio.IntN(30)) * time.Hour}
 		id, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politica)
 
-		var revogadoEm time.Time
+		revogado := false
 		agora := diaUm.Add(-12 * time.Hour)
 		for range 20 {
-			agora = agora.Add(time.Duration(sorteio.Int64N(int64(12 * time.Hour))))
+			agora = agora.Add(time.Duration(sorteio.Int64N(int64(8 * time.Hour))))
 			c.agora = agora
-			if revogadoEm.IsZero() && sorteio.IntN(12) == 0 {
-				if _, err := c.consentimentos.Revogar(ctx, consentimentoID); err == nil {
-					revogadoEm = agora
+			switch sorteio.IntN(8) {
+			case 0:
+				processador.PerderProximasRespostas(1)
+			case 1:
+				processador.NaoReceberProximas(1)
+			case 2:
+				processador.SimularIndisponibilidade(1)
+			case 3:
+				processador.Depositar(pagadorComSaldo, valorPrevisto)
+			case 4:
+				if !revogado {
+					_, err := c.consentimentos.Revogar(ctx, consentimentoID)
+					revogado = err == nil
 				}
 			}
-			chamadasAntes := len(processador.instantes)
-			debito, err := c.debitos.Executar(ctx, id)
-			if err == nil && debito.Estado().Final() && len(processador.instantes) > chamadasAntes+1 {
-				t.Fatalf("rodada %d: mais de uma chamada numa execução", rodada)
+			execucoesAntes := processador.Execucoes()
+			_, _ = c.debitos.Executar(ctx, id)
+			if revogado && processador.Execucoes() != execucoesAntes {
+				t.Fatalf("rodada %d: processador executou depois da revogação", rodada)
 			}
-			if err != nil && len(processador.instantes) != chamadasAntes {
-				t.Fatalf("rodada %d: execução com erro %v chamou o processador", rodada, err)
+			if debitado := processador.TotalDebitado(id); debitado != 0 && debitado != valorPrevisto {
+				t.Fatalf("rodada %d: debitado %d, valor %d", rodada, debitado, valorPrevisto)
 			}
 		}
 
-		debito, _, _ := c.repositorio.Buscar(ctx, id)
-		instantes := processador.instantes
-		if len(instantes) > politica.MaxTentativas || processador.sucessos > 1 {
-			t.Fatalf("rodada %d: %d chamadas (limite %d), %d sucessos", rodada, len(instantes), politica.MaxTentativas, processador.sucessos)
+		c.agora = aposJanela
+		if _, err := c.debitos.Executar(ctx, id); err != nil && !errors.Is(err, domain.ErrTransicaoInvalida) {
+			t.Fatalf("rodada %d: resolução depois da janela: %v", rodada, err)
 		}
-		for i, instante := range instantes {
-			if instante.Before(debito.Abertura()) || !instante.Before(debito.Encerramento()) {
-				t.Fatalf("rodada %d: chamada fora da janela em %s", rodada, instante)
-			}
-			if i > 0 && instante.Sub(instantes[i-1]) < politica.Intervalo {
-				t.Fatalf("rodada %d: intervalo desrespeitado: %v", rodada, instantes)
-			}
-			if !revogadoEm.IsZero() && !instante.Before(revogadoEm) {
-				t.Fatalf("rodada %d: chamada em %s depois da revogação em %s", rodada, instante, revogadoEm)
-			}
+		debito, _, _ := c.repositorio.Buscar(ctx, id)
+		contexto := fmt.Sprintf("rodada %d: %s %s, debitado %d", rodada, debito.Estado(), resultados(debito), processador.TotalDebitado(id))
+		if !debito.Estado().Final() {
+			t.Fatalf("%s: deveria estar resolvido depois da janela", contexto)
+		}
+		if (debito.Estado() == domain.EstadoConcluido) != (processador.TotalDebitado(id) == valorPrevisto) {
+			t.Fatalf("%s: estado e saldo divergem", contexto)
 		}
 		tentativas := debito.Tentativas()
-		bloqueadas := 0
-		for _, tentativa := range tentativas {
-			if tentativa.Resultado == domain.ResultadoBloqueada {
-				bloqueadas++
+		if processador.Execucoes() > len(tentativas) || len(tentativas) > politica.MaxTentativas {
+			t.Fatalf("%s: %d execuções para %d tentativas (limite %d)", contexto, processador.Execucoes(), len(tentativas), politica.MaxTentativas)
+		}
+		for i, tentativa := range tentativas {
+			if tentativa.Chave != fmt.Sprintf("%s:2027-02-28:%d", consentimentoID, i+1) {
+				t.Fatalf("%s: chave da tentativa %d = %q", contexto, i+1, tentativa.Chave)
 			}
-		}
-		if len(tentativas) != len(instantes)+bloqueadas || bloqueadas > 1 {
-			t.Fatalf("rodada %d: %d tentativas, %d chamadas, %d bloqueadas", rodada, len(tentativas), len(instantes), bloqueadas)
-		}
-		if _, err := c.debitos.Executar(ctx, id); debito.Estado().Final() && !errors.Is(err, domain.ErrTransicaoInvalida) {
-			t.Fatalf("rodada %d: débito final %s aceitou nova execução: %v", rodada, debito.Estado(), err)
 		}
 	}
 }

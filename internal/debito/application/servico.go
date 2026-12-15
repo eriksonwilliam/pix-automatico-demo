@@ -2,11 +2,14 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	agenda "github.com/eriksonwilliam/pix-automatico-demo/internal/agenda/domain"
+	consentimento "github.com/eriksonwilliam/pix-automatico-demo/internal/consentimento/domain"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/domain"
+	idempotencia "github.com/eriksonwilliam/pix-automatico-demo/internal/idempotencia/domain"
 )
 
 // Servico agenda e executa débitos simulados.
@@ -21,27 +24,57 @@ func NovoServico(debitos Repositorio, consentimentos Consentimentos, processador
 	return &Servico{debitos: debitos, consentimentos: consentimentos, processador: processador, agora: agora}
 }
 
-// Agendar cria o débito de uma cobrança da agenda. Cada cobrança tem no
-// máximo um débito.
+// Agendar cria o débito de uma cobrança da agenda. É idempotente pelo ID da
+// cobrança: repetir com os mesmos dados devolve o débito já existente;
+// repetir com dados diferentes devolve idempotencia.ErroConflito.
 func (s *Servico) Agendar(ctx context.Context, cobranca agenda.Cobranca, politica domain.Politica) (*domain.Debito, error) {
-	debito, err := domain.Novo(domain.DadosDebito{
+	dados := domain.DadosDebito{
 		ID:              cobranca.ID,
 		ConsentimentoID: cobranca.ConsentimentoID,
+		Competencia:     cobranca.DataNominal,
 		ValorCentavos:   cobranca.ValorPrevistoCentavos,
 		JanelaInicio:    cobranca.DataPrevista,
 		JanelaFim:       cobranca.JanelaFim,
 		Politica:        politica,
-	}, s.agora())
+	}
+	// A busca vem antes da validação para que repetir o agendamento depois
+	// da janela ainda devolva o débito existente.
+	if existente, encontrado, err := s.existente(ctx, dados); encontrado || err != nil {
+		return existente, err
+	}
+	debito, err := domain.Novo(dados, s.agora())
 	if err != nil {
 		return nil, err
 	}
-	if err := s.debitos.Inserir(ctx, debito); err != nil {
+	err = s.debitos.Inserir(ctx, debito)
+	if errors.Is(err, domain.ErrDebitoJaAgendado) {
+		// Outro agendamento simultâneo inseriu entre a busca e a inserção.
+		existente, _, err := s.existente(ctx, dados)
+		return existente, err
+	}
+	if err != nil {
 		return nil, fmt.Errorf("agendar débito %s: %w", debito.ID(), err)
 	}
 	return debito, nil
 }
 
-// Executar faz no máximo uma tentativa do débito no instante atual:
+func (s *Servico) existente(ctx context.Context, dados domain.DadosDebito) (*domain.Debito, bool, error) {
+	debito, _, err := s.debitos.Buscar(ctx, dados.ID)
+	if errors.Is(err, domain.ErrDebitoNaoEncontrado) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("buscar débito %s: %w", dados.ID, err)
+	}
+	if err := idempotencia.Comparar(dados.ID, domain.ImpressaoDe(debito.Dados()), domain.ImpressaoDe(dados)); err != nil {
+		return nil, false, err
+	}
+	return debito, true, nil
+}
+
+// Executar faz no máximo uma ida ao processador no instante atual:
+//   - tentativa indeterminada dentro da janela: reenvia a mesma chave;
+//   - tentativa indeterminada depois da janela: só consulta a chave;
 //   - janela encerrada com o débito AGENDADO: expira, sem tentativa;
 //   - consentimento sem autorizar: registra tentativa bloqueada e recusa,
 //     sem chamar o processador;
@@ -56,6 +89,9 @@ func (s *Servico) Executar(ctx context.Context, id string) (*domain.Debito, erro
 		return nil, fmt.Errorf("buscar débito %s: %w", id, err)
 	}
 	agora := s.agora()
+	if debito.Indeterminado() && !agora.Before(debito.Encerramento()) {
+		return s.consultar(ctx, debito, versao, agora)
+	}
 	if debito.Estado() == domain.EstadoAgendado && !agora.Before(debito.Encerramento()) {
 		return s.gravar(ctx, debito, versao, func() error { return debito.Expirar(agora) })
 	}
@@ -64,22 +100,42 @@ func (s *Servico) Executar(ctx context.Context, id string) (*domain.Debito, erro
 	if err != nil {
 		return nil, fmt.Errorf("buscar consentimento %s: %w", debito.ConsentimentoID(), err)
 	}
-	if recusa := consentimento.AutorizarDebito(agora, debito.ValorCentavos()); recusa != nil {
+	recusa := consentimento.AutorizarDebito(agora, debito.ValorCentavos())
+	if debito.Indeterminado() {
+		// Reenviar pode executar pela primeira vez, se a requisição original
+		// nunca chegou; por isso o consentimento precisa autorizar. Sem
+		// autorização, espera-se o fim da janela para consultar a chave.
+		if recusa != nil {
+			return nil, fmt.Errorf("retomar tentativa indeterminada de %s: %w", debito.ID(), recusa)
+		}
+		if _, err := s.gravar(ctx, debito, versao, func() error { return debito.RetomarTentativa(agora) }); err != nil {
+			return nil, err
+		}
+		return s.enviar(ctx, debito, versao+1, consentimento)
+	}
+	if recusa != nil {
 		return s.gravar(ctx, debito, versao, func() error { return debito.BloquearTentativa(agora, recusa.Error()) })
 	}
 	if _, err := s.gravar(ctx, debito, versao, func() error { return debito.IniciarTentativa(agora) }); err != nil {
 		return nil, err
 	}
+	return s.enviar(ctx, debito, versao+1, consentimento)
+}
 
+// enviar chama o processador com a chave da tentativa e grava o resultado.
+// Qualquer erro, inclusive requisição em andamento, é resultado
+// indeterminado: não se sabe se o débito saiu.
+func (s *Servico) enviar(ctx context.Context, debito *domain.Debito, versao int, c *consentimento.Consentimento) (*domain.Debito, error) {
 	resposta, errProcessador := s.processador.Processar(ctx, Solicitacao{
+		Chave:           debito.ChaveDaTentativa(),
 		DebitoID:        debito.ID(),
 		ConsentimentoID: debito.ConsentimentoID(),
-		PagadorID:       consentimento.PagadorID(),
-		RecebedorID:     consentimento.RecebedorID(),
+		PagadorID:       c.PagadorID(),
+		RecebedorID:     c.RecebedorID(),
 		ValorCentavos:   debito.ValorCentavos(),
 		Tentativa:       len(debito.Tentativas()),
 	})
-	resultado := domain.ResultadoProcessamento{Resultado: resposta.Resultado, Motivo: resposta.Motivo}
+	resultado := domain.ResultadoProcessamento{Resultado: resposta.Resultado, Motivo: resposta.Motivo, TransacaoID: resposta.TransacaoID}
 	if errProcessador != nil {
 		resultado = domain.ResultadoProcessamento{
 			Resultado: domain.ResultadoIndeterminado,
@@ -87,7 +143,21 @@ func (s *Servico) Executar(ctx context.Context, id string) (*domain.Debito, erro
 			Detalhe:   errProcessador.Error(),
 		}
 	}
-	return s.gravar(ctx, debito, versao+1, func() error { return debito.RegistrarResultado(s.agora(), resultado) })
+	return s.gravar(ctx, debito, versao, func() error { return debito.RegistrarResultado(s.agora(), resultado) })
+}
+
+// consultar resolve uma tentativa indeterminada depois da janela, sem
+// reenviar: só se aplica o que o processador guardou para a chave.
+func (s *Servico) consultar(ctx context.Context, debito *domain.Debito, versao int, agora time.Time) (*domain.Debito, error) {
+	resposta, encontrada, err := s.processador.Consultar(ctx, debito.ChaveDaTentativa())
+	if err != nil {
+		return nil, fmt.Errorf("consultar chave %s: %w", debito.ChaveDaTentativa(), err)
+	}
+	var resultado *domain.ResultadoProcessamento
+	if encontrada {
+		resultado = &domain.ResultadoProcessamento{Resultado: resposta.Resultado, Motivo: resposta.Motivo, TransacaoID: resposta.TransacaoID}
+	}
+	return s.gravar(ctx, debito, versao, func() error { return debito.ResolverPorConsulta(agora, resultado) })
 }
 
 func (s *Servico) gravar(ctx context.Context, debito *domain.Debito, versao int, operacao func() error) (*domain.Debito, error) {

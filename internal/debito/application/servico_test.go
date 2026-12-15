@@ -21,6 +21,8 @@ import (
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/domain"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/infrastructure/memoria"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/infrastructure/simulado"
+	idempotencia "github.com/eriksonwilliam/pix-automatico-demo/internal/idempotencia/domain"
+	idempotenciamemoria "github.com/eriksonwilliam/pix-automatico-demo/internal/idempotencia/infrastructure/memoria"
 )
 
 const (
@@ -68,7 +70,26 @@ func contasFicticias(t *testing.T) *simulado.Processador {
 	for _, conta := range contas.ContasEncerradas {
 		encerradas = append(encerradas, conta.PagadorID)
 	}
-	return simulado.NovoProcessador(saldos, encerradas)
+	return novoSimulado(t, saldos, encerradas)
+}
+
+func novoSimulado(t *testing.T, saldos map[string]int64, encerradas []string) *simulado.Processador {
+	t.Helper()
+	// O relógio do armazém fica parado: nos cenários daqui nenhuma chave
+	// expira. A expiração é testada no próprio processador simulado.
+	armazem, err := idempotenciamemoria.NovoArmazem[application.Resposta](7*24*time.Hour, func() time.Time { return hoje })
+	if err != nil {
+		t.Fatalf("NovoArmazem: %v", err)
+	}
+	transacoes := 0
+	var mu sync.Mutex
+	novoID := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		transacoes++
+		return fmt.Sprintf("transacao-ficticia-%d", transacoes)
+	}
+	return simulado.NovoProcessador(saldos, encerradas, armazem, novoID)
 }
 
 type cenario struct {
@@ -160,22 +181,122 @@ func TestAgendarUsaACobrancaDaAgenda(t *testing.T) {
 	}
 }
 
-func TestAgendarDuasVezesAMesmaCobrancaEhRecusado(t *testing.T) {
+func (c *cenario) primeiraCobranca(t *testing.T, consentimentoID string) agenda.Cobranca {
+	t.Helper()
+	cobrancas, err := c.agenda.ProximasCobrancas(ctx, consentimentoID, agenda.Parametros{ValorPrevistoCentavos: valorPrevisto, JanelaDiasUteis: 2}, 1)
+	if err != nil {
+		t.Fatalf("ProximasCobrancas: %v", err)
+	}
+	return cobrancas[0]
+}
+
+func TestAgendarDeNovoAMesmaCobrancaDevolveOMesmoDebito(t *testing.T) {
 	c := novoCenario(memoria.NovoRepositorio(), contasFicticias(t))
 	id, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politicaDia)
-	cobrancas, _ := c.agenda.ProximasCobrancas(ctx, consentimentoID, agenda.Parametros{ValorPrevistoCentavos: valorPrevisto, JanelaDiasUteis: 2}, 1)
+	cobranca := c.primeiraCobranca(t, consentimentoID)
+	c.executarEm(t, diaUm, id)
 
-	_, err := c.debitos.Agendar(ctx, cobrancas[0], politicaDia)
+	for _, instante := range []time.Time{diaUm, aposJanela.AddDate(0, 1, 0)} {
+		c.agora = instante
+		debito, err := c.debitos.Agendar(ctx, cobranca, politicaDia)
 
-	if cobrancas[0].ID != id || !errors.Is(err, domain.ErrDebitoJaAgendado) {
-		t.Errorf("= %v, quer ErrDebitoJaAgendado para %s", err, id)
+		if err != nil || debito.ID() != id || debito.Estado() != domain.EstadoConcluido || len(debito.Tentativas()) != 1 {
+			t.Errorf("em %s: = %v, %v; quer o débito já concluído", instante, debito, err)
+		}
+	}
+	if !cobranca.DataNominal.Equal(time.Date(2027, 2, 28, 0, 0, 0, 0, time.UTC)) {
+		t.Error("competência esperada é 28/02/2027")
+	}
+}
+
+func TestAgendarAMesmaCobrancaComDadosDiferentesEhConflito(t *testing.T) {
+	c := novoCenario(memoria.NovoRepositorio(), contasFicticias(t))
+	id, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+
+	outroValor := c.primeiraCobranca(t, consentimentoID)
+	outroValor.ValorPrevistoCentavos++
+	_, err := c.debitos.Agendar(ctx, outroValor, politicaDia)
+	var conflito *idempotencia.ErroConflito
+	if !errors.Is(err, idempotencia.ErrConflitoIdempotencia) || !errors.As(err, &conflito) || conflito.Campo != "valorCentavos" || conflito.Chave != id {
+		t.Errorf("valor diferente = %v", err)
+	}
+
+	outraPolitica := politicaDia
+	outraPolitica.MaxTentativas++
+	if _, err := c.debitos.Agendar(ctx, c.primeiraCobranca(t, consentimentoID), outraPolitica); !errors.As(err, &conflito) || conflito.Campo != "politica.maxTentativas" {
+		t.Errorf("política diferente = %v", err)
+	}
+	if debito, _, _ := c.repositorio.Buscar(ctx, id); debito.ValorCentavos() != valorPrevisto || debito.Politica() != politicaDia {
+		t.Errorf("conflito alterou o débito: %+v", debito.Dados())
+	}
+}
+
+// Propriedade: agendamentos simultâneos da mesma cobrança resultam num único
+// débito, devolvido a todos.
+func TestAgendamentosConcorrentesDaMesmaCobranca(t *testing.T) {
+	c := novoCenario(memoria.NovoRepositorio(), contasFicticias(t))
+	_, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+	cobranca := c.primeiraCobranca(t, consentimentoID)
+	cobranca.ID = consentimentoID + "/99"
+
+	var grupo sync.WaitGroup
+	var mu sync.Mutex
+	ids := map[string]int{}
+	for range 30 {
+		grupo.Go(func() {
+			debito, err := c.debitos.Agendar(ctx, cobranca, politicaDia)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				t.Errorf("Agendar: %v", err)
+				return
+			}
+			ids[debito.ID()]++
+		})
+	}
+	grupo.Wait()
+
+	if len(ids) != 1 || ids[cobranca.ID] != 30 {
+		t.Errorf("ids = %v", ids)
+	}
+}
+
+func TestAgendarSimultaneoQuePerdeAInsercaoDevolveOExistente(t *testing.T) {
+	interno := memoria.NovoRepositorio()
+	repositorio := &repositorioEspiao{Repositorio: interno}
+	c := novoCenario(repositorio, contasFicticias(t))
+	_, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+	cobranca := c.primeiraCobranca(t, consentimentoID)
+	cobranca.ID = consentimentoID + "/99"
+	repositorio.antesDeInserir = func(debito *domain.Debito) {
+		if err := interno.Inserir(ctx, debito); err != nil {
+			t.Fatalf("concorrente: %v", err)
+		}
+	}
+
+	debito, err := c.debitos.Agendar(ctx, cobranca, politicaDia)
+
+	if err != nil || debito.ID() != cobranca.ID {
+		t.Errorf("= %v, %v", debito, err)
+	}
+}
+
+func TestAgendarComFalhaNaBuscaNaoInsere(t *testing.T) {
+	falha := errors.New("falha simulada de leitura")
+	repositorio := &repositorioEspiao{Repositorio: memoria.NovoRepositorio(), erroBuscar: falha}
+	c := novoCenario(repositorio, contasFicticias(t))
+	cobranca := agenda.Cobranca{ID: "consentimento-ficticio-009/1", ConsentimentoID: "consentimento-ficticio-009", ValorPrevistoCentavos: 100,
+		DataNominal: diaUm, DataPrevista: diaUm, JanelaFim: diaUm}
+
+	if _, err := c.debitos.Agendar(ctx, cobranca, politicaDia); !errors.Is(err, falha) {
+		t.Errorf("= %v, quer falha simulada", err)
 	}
 }
 
 func TestAgendarComPoliticaInvalidaNaoPersiste(t *testing.T) {
 	c := novoCenario(memoria.NovoRepositorio(), contasFicticias(t))
 	cobranca := agenda.Cobranca{ID: "consentimento-ficticio-009/1", ConsentimentoID: "consentimento-ficticio-009", ValorPrevistoCentavos: 100,
-		DataPrevista: diaUm, JanelaFim: diaUm}
+		DataNominal: diaUm, DataPrevista: diaUm, JanelaFim: diaUm}
 
 	_, err := c.debitos.Agendar(ctx, cobranca, domain.Politica{MaxTentativas: 0, Intervalo: time.Hour})
 
@@ -365,6 +486,15 @@ type processadorRoteirizado struct {
 	mu        sync.Mutex
 	respostas []func() (application.Resposta, error)
 	chamadas  []application.Solicitacao
+	consulta  func(chave string) (application.Resposta, bool, error)
+	consultas []string
+}
+
+func (p *processadorRoteirizado) Consultar(_ context.Context, chave string) (application.Resposta, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.consultas = append(p.consultas, chave)
+	return p.consulta(chave)
 }
 
 func (p *processadorRoteirizado) Processar(_ context.Context, solicitacao application.Solicitacao) (application.Resposta, error) {
@@ -382,34 +512,175 @@ func responde(resultado domain.Resultado, motivo domain.Motivo) func() (applicat
 	}
 }
 
-func TestTimeoutDoProcessadorDeixaIndeterminadoSemRetentativa(t *testing.T) {
+func semResposta() (application.Resposta, error) {
+	return application.Resposta{}, context.DeadlineExceeded
+}
+
+func TestTimeoutReenviaAMesmaChaveNaMesmaTentativaLogica(t *testing.T) {
 	processador := &processadorRoteirizado{respostas: []func() (application.Resposta, error){
-		func() (application.Resposta, error) { return application.Resposta{}, context.DeadlineExceeded },
+		semResposta,
+		func() (application.Resposta, error) {
+			return application.Resposta{Resultado: domain.ResultadoSucesso, TransacaoID: "transacao-ficticia-7"}, nil
+		},
 	}}
 	c := novoCenario(memoria.NovoRepositorio(), processador)
 	id, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politicaDia)
 
 	debito := c.executarEm(t, diaUm, id)
-
-	if debito.Estado() != domain.EstadoProcessando || resultados(debito) != "1:INDETERMINADO/RESULTADO_DESCONHECIDO" {
+	if !debito.Indeterminado() || resultados(debito) != "1:INDETERMINADO/RESULTADO_DESCONHECIDO" || !strings.Contains(debito.Tentativas()[0].Detalhe, "deadline") {
 		t.Fatalf("estado %s, tentativas %s", debito.Estado(), resultados(debito))
 	}
-	if !strings.Contains(debito.Tentativas()[0].Detalhe, "deadline") {
-		t.Errorf("detalhe = %q", debito.Tentativas()[0].Detalhe)
+	debito = c.executarEm(t, diaUm.Add(5*time.Minute), id)
+
+	if debito.Estado() != domain.EstadoConcluido || resultados(debito) != "1:SUCESSO/" || debito.Tentativas()[0].Reenvios != 1 || debito.Tentativas()[0].TransacaoID != "transacao-ficticia-7" {
+		t.Fatalf("estado %s, tentativas %+v", debito.Estado(), debito.Tentativas())
 	}
-	solicitacao := processador.chamadas[0]
-	if solicitacao.DebitoID != id || solicitacao.ConsentimentoID != consentimentoID || solicitacao.PagadorID != pagadorComSaldo ||
-		solicitacao.RecebedorID != "recebedor-ficticio-academia" || solicitacao.ValorCentavos != valorPrevisto || solicitacao.Tentativa != 1 {
-		t.Errorf("solicitação = %+v", solicitacao)
+	primeira, reenvio := processador.chamadas[0], processador.chamadas[1]
+	quer := application.Solicitacao{Chave: consentimentoID + ":2027-02-28:1", DebitoID: id, ConsentimentoID: consentimentoID,
+		PagadorID: pagadorComSaldo, RecebedorID: "recebedor-ficticio-academia", ValorCentavos: valorPrevisto, Tentativa: 1}
+	if primeira != quer || reenvio != quer {
+		t.Errorf("solicitações = %+v / %+v, quer %+v", primeira, reenvio, quer)
 	}
-	for _, instante := range []time.Time{diaDois, aposJanela} {
-		c.agora = instante
-		if _, err := c.debitos.Executar(ctx, id); !errors.Is(err, domain.ErrTentativaEmAndamento) {
-			t.Errorf("executar em %s = %v, quer ErrTentativaEmAndamento", instante, err)
-		}
+}
+
+func TestRequisicaoEmAndamentoNoProcessadorEhIndeterminada(t *testing.T) {
+	processador := &processadorRoteirizado{respostas: []func() (application.Resposta, error){
+		func() (application.Resposta, error) {
+			return application.Resposta{}, idempotencia.ErrRequisicaoEmAndamento
+		},
+	}}
+	c := novoCenario(memoria.NovoRepositorio(), processador)
+	id, _ := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+
+	debito := c.executarEm(t, diaUm, id)
+
+	if !debito.Indeterminado() || !strings.Contains(debito.Tentativas()[0].Detalhe, "em andamento") {
+		t.Errorf("estado %s, tentativa %+v", debito.Estado(), debito.Tentativas()[0])
+	}
+}
+
+func TestIndeterminadoComConsentimentoRevogadoNaoReenvia(t *testing.T) {
+	processador := &processadorRoteirizado{respostas: []func() (application.Resposta, error){semResposta}}
+	c := novoCenario(memoria.NovoRepositorio(), processador)
+	id, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+	c.executarEm(t, diaUm, id)
+	c.agora = diaUm.Add(time.Hour)
+	if _, err := c.consentimentos.Revogar(ctx, consentimentoID); err != nil {
+		t.Fatalf("Revogar: %v", err)
+	}
+
+	if _, err := c.debitos.Executar(ctx, id); !errors.Is(err, consentimento.ErrConsentimentoRevogado) {
+		t.Errorf("= %v, quer ErrConsentimentoRevogado", err)
 	}
 	if len(processador.chamadas) != 1 {
-		t.Errorf("%d chamadas, quer 1", len(processador.chamadas))
+		t.Errorf("reenviou com consentimento revogado: %d chamadas", len(processador.chamadas))
+	}
+	if debito, _, _ := c.repositorio.Buscar(ctx, id); !debito.Indeterminado() {
+		t.Errorf("deveria continuar indeterminado: %s", resultados(debito))
+	}
+}
+
+func TestIndeterminadoDepoisDaJanelaSoConsulta(t *testing.T) {
+	falha := errors.New("falha simulada de consulta")
+	casos := []struct {
+		nome       string
+		consulta   func(string) (application.Resposta, bool, error)
+		estado     domain.Estado
+		tentativas string
+		erro       error
+	}{
+		{"chave encontrada com sucesso", func(string) (application.Resposta, bool, error) {
+			return application.Resposta{Resultado: domain.ResultadoSucesso, TransacaoID: "transacao-ficticia-3"}, true, nil
+		}, domain.EstadoConcluido, "1:SUCESSO/", nil},
+		{"chave não encontrada", func(string) (application.Resposta, bool, error) {
+			return application.Resposta{}, false, nil
+		}, domain.EstadoExpirado, "1:NAO_RECEBIDO_PELO_PROCESSADOR/CHAVE_NAO_ENCONTRADA", nil},
+		{"consulta falha", func(string) (application.Resposta, bool, error) {
+			return application.Resposta{}, false, falha
+		}, domain.EstadoProcessando, "1:INDETERMINADO/RESULTADO_DESCONHECIDO", falha},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nome, func(t *testing.T) {
+			processador := &processadorRoteirizado{respostas: []func() (application.Resposta, error){semResposta}, consulta: caso.consulta}
+			c := novoCenario(memoria.NovoRepositorio(), processador)
+			id, consentimentoID := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+			c.executarEm(t, diaUm, id)
+			c.agora = aposJanela
+
+			_, err := c.debitos.Executar(ctx, id)
+
+			if !errors.Is(err, caso.erro) || (caso.erro == nil && err != nil) {
+				t.Errorf("erro = %v, quer %v", err, caso.erro)
+			}
+			debito, _, _ := c.repositorio.Buscar(ctx, id)
+			if debito.Estado() != caso.estado || resultados(debito) != caso.tentativas {
+				t.Errorf("estado %s, tentativas %s", debito.Estado(), resultados(debito))
+			}
+			if len(processador.chamadas) != 1 || len(processador.consultas) != 1 || processador.consultas[0] != consentimentoID+":2027-02-28:1" {
+				t.Errorf("%d chamadas, consultas %v", len(processador.chamadas), processador.consultas)
+			}
+		})
+	}
+}
+
+func TestFalhaAoGravarARetomadaNaoReenvia(t *testing.T) {
+	falha := errors.New("falha simulada de persistência")
+	processador := &processadorRoteirizado{respostas: []func() (application.Resposta, error){semResposta}}
+	repositorio := &repositorioEspiao{Repositorio: memoria.NovoRepositorio()}
+	c := novoCenario(repositorio, processador)
+	id, _ := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+	c.executarEm(t, diaUm, id)
+	repositorio.erroAtualizar = falha
+
+	c.agora = diaUm.Add(time.Hour)
+	if _, err := c.debitos.Executar(ctx, id); !errors.Is(err, falha) || len(processador.chamadas) != 1 {
+		t.Errorf("= %v com %d chamadas", err, len(processador.chamadas))
+	}
+}
+
+// Cenários ponta a ponta com o processador simulado idempotente.
+func TestRetentativaAposTimeoutComProcessadorSimulado(t *testing.T) {
+	casos := []struct {
+		nome       string
+		preparar   func(*simulado.Processador)
+		retomarEm  time.Time
+		estado     domain.Estado
+		debitado   int64
+		execucoes  int
+		tentativas string
+	}{
+		{"resposta perdida, reenvio na janela devolve o original", func(p *simulado.Processador) { p.PerderProximasRespostas(1) },
+			diaUm.Add(time.Hour), domain.EstadoConcluido, valorPrevisto, 1, "1:SUCESSO/"},
+		{"requisição não chegou, reenvio na janela executa uma vez", func(p *simulado.Processador) { p.NaoReceberProximas(1) },
+			diaUm.Add(time.Hour), domain.EstadoConcluido, valorPrevisto, 1, "1:SUCESSO/"},
+		{"resposta perdida, consulta depois da janela conclui", func(p *simulado.Processador) { p.PerderProximasRespostas(1) },
+			aposJanela, domain.EstadoConcluido, valorPrevisto, 1, "1:SUCESSO/"},
+		{"requisição não chegou, consulta depois da janela expira", func(p *simulado.Processador) { p.NaoReceberProximas(1) },
+			aposJanela, domain.EstadoExpirado, 0, 0, "1:NAO_RECEBIDO_PELO_PROCESSADOR/CHAVE_NAO_ENCONTRADA"},
+		{"reenvio também não chega: continua indeterminado", func(p *simulado.Processador) { p.NaoReceberProximas(2) },
+			diaUm.Add(time.Hour), domain.EstadoProcessando, 0, 0, "1:INDETERMINADO/RESULTADO_DESCONHECIDO"},
+		{"segunda perda de resposta não afeta o reenvio, que não executa", func(p *simulado.Processador) { p.PerderProximasRespostas(2) },
+			diaUm.Add(time.Hour), domain.EstadoConcluido, valorPrevisto, 1, "1:SUCESSO/"},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nome, func(t *testing.T) {
+			processador := contasFicticias(t)
+			caso.preparar(processador)
+			c := novoCenario(memoria.NovoRepositorio(), processador)
+			id, _ := c.prepararDebito(t, pagadorComSaldo, politicaDia)
+			if debito := c.executarEm(t, diaUm, id); !debito.Indeterminado() {
+				t.Fatalf("primeira execução deveria ficar indeterminada: %s", resultados(debito))
+			}
+
+			debito := c.executarEm(t, caso.retomarEm, id)
+
+			if debito.Estado() != caso.estado || resultados(debito) != caso.tentativas {
+				t.Errorf("estado %s, tentativas %s", debito.Estado(), resultados(debito))
+			}
+			if processador.TotalDebitado(id) != caso.debitado || processador.Execucoes() != caso.execucoes || processador.Saldo(pagadorComSaldo) != 50_000-caso.debitado {
+				t.Errorf("debitado %d, %d execuções, saldo %d", processador.TotalDebitado(id), processador.Execucoes(), processador.Saldo(pagadorComSaldo))
+			}
+		})
 	}
 }
 
@@ -433,20 +704,33 @@ func TestRespostaInvalidaDoProcessadorNaoFechaATentativa(t *testing.T) {
 	}
 }
 
-// repositorioEspiao permite falhar a gravação e simular outra execução que
-// grava entre a leitura e a escrita.
+// repositorioEspiao permite falhar leitura e gravação e simular outra
+// execução que grava entre a leitura e a escrita.
 type repositorioEspiao struct {
 	application.Repositorio
-	erroInserir   error
-	erroAtualizar error
-	antesDeGravar func()
+	erroInserir    error
+	erroBuscar     error
+	erroAtualizar  error
+	antesDeGravar  func()
+	antesDeInserir func(*domain.Debito)
 }
 
 func (r *repositorioEspiao) Inserir(ctx context.Context, debito *domain.Debito) error {
+	if r.antesDeInserir != nil {
+		r.antesDeInserir(debito)
+		r.antesDeInserir = nil
+	}
 	if r.erroInserir != nil {
 		return r.erroInserir
 	}
 	return r.Repositorio.Inserir(ctx, debito)
+}
+
+func (r *repositorioEspiao) Buscar(ctx context.Context, id string) (*domain.Debito, int, error) {
+	if r.erroBuscar != nil {
+		return nil, 0, r.erroBuscar
+	}
+	return r.Repositorio.Buscar(ctx, id)
 }
 
 func (r *repositorioEspiao) Atualizar(ctx context.Context, debito *domain.Debito, versao int) error {
@@ -506,7 +790,7 @@ func TestFalhasDeLeituraEInsercao(t *testing.T) {
 	repositorio := &repositorioEspiao{Repositorio: memoria.NovoRepositorio(), erroInserir: falha}
 	c := novoCenario(repositorio, contasFicticias(t))
 	cobranca := agenda.Cobranca{ID: "consentimento-ficticio-009/1", ConsentimentoID: "consentimento-ficticio-009", ValorPrevistoCentavos: 100,
-		DataPrevista: diaUm, JanelaFim: diaUm}
+		DataNominal: diaUm, DataPrevista: diaUm, JanelaFim: diaUm}
 
 	if _, err := c.debitos.Agendar(ctx, cobranca, politicaDia); !errors.Is(err, falha) {
 		t.Errorf("Agendar = %v, quer falha simulada", err)
@@ -530,6 +814,10 @@ func TestFalhasDeLeituraEInsercao(t *testing.T) {
 type processadorLento struct {
 	chamadas atomic.Int32
 	liberar  chan struct{}
+}
+
+func (p *processadorLento) Consultar(context.Context, string) (application.Resposta, bool, error) {
+	return application.Resposta{}, false, nil
 }
 
 func (p *processadorLento) Processar(context.Context, application.Solicitacao) (application.Resposta, error) {

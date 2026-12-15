@@ -1,11 +1,14 @@
 package domain
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	agenda "github.com/eriksonwilliam/pix-automatico-demo/internal/agenda/domain"
 	consentimento "github.com/eriksonwilliam/pix-automatico-demo/internal/consentimento/domain"
+	idempotencia "github.com/eriksonwilliam/pix-automatico-demo/internal/idempotencia/domain"
 )
 
 // Politica de retentativa, informada ao agendar cada débito.
@@ -20,22 +23,42 @@ type DadosDebito struct {
 	// ID é o ID da cobrança: um débito por cobrança.
 	ID              string
 	ConsentimentoID string
-	ValorCentavos   int64
+	// Competencia é a data nominal da cobrança: o período que ela paga.
+	Competencia   time.Time
+	ValorCentavos int64
 	// A janela vai de 00:00 UTC de JanelaInicio até o fim do dia JanelaFim.
 	JanelaInicio time.Time
 	JanelaFim    time.Time
 	Politica     Politica
 }
 
+// Chave de idempotência de uma tentativa lógica. O reenvio de uma tentativa
+// indeterminada usa a mesma chave; uma nova tentativa, depois de falha
+// temporária, usa a seguinte.
+type Chave struct {
+	ConsentimentoID string
+	Competencia     time.Time
+	TentativaLogica int
+}
+
+func (c Chave) String() string {
+	return fmt.Sprintf("%s:%s:%d", c.ConsentimentoID, c.Competencia.Format(time.DateOnly), c.TentativaLogica)
+}
+
 // Tentativa é o registro auditável de cada ida (ou não) ao processador.
 // Enquanto está em andamento, Resultado é vazio.
 type Tentativa struct {
-	Numero      int
+	Numero int
+	Chave  string
+	// Reenvios conta quantas vezes a mesma chave foi reenviada depois de um
+	// resultado indeterminado.
+	Reenvios    int
 	IniciadaEm  time.Time
 	ConcluidaEm time.Time
 	Resultado   Resultado
 	Motivo      Motivo
 	Detalhe     string
+	TransacaoID string
 }
 
 func (t Tentativa) Concluida() bool { return t.Resultado != "" }
@@ -51,9 +74,10 @@ type Evento struct {
 
 // ResultadoProcessamento é o que a aplicação traduz da resposta do processador.
 type ResultadoProcessamento struct {
-	Resultado Resultado
-	Motivo    Motivo
-	Detalhe   string
+	Resultado   Resultado
+	Motivo      Motivo
+	Detalhe     string
+	TransacaoID string
 }
 
 // Debito é a execução simulada de uma cobrança agendada.
@@ -69,14 +93,35 @@ type Debito struct {
 // Novo valida os dados e cria o débito em AGENDADO.
 func Novo(dados DadosDebito, agora time.Time) (*Debito, error) {
 	agora = agora.UTC()
-	dados.JanelaInicio = agenda.DataCivil(dados.JanelaInicio)
-	dados.JanelaFim = agenda.DataCivil(dados.JanelaFim)
+	dados = normalizar(dados)
 	d := &Debito{dados: dados, abertura: dados.JanelaInicio, encerramento: dados.JanelaFim.AddDate(0, 0, 1)}
 	if err := d.validar(agora); err != nil {
 		return nil, err
 	}
 	d.registrar(OperacaoAgendar, EstadoAgendado, agora, "")
 	return d, nil
+}
+
+func normalizar(dados DadosDebito) DadosDebito {
+	dados.Competencia = agenda.DataCivil(dados.Competencia)
+	dados.JanelaInicio = agenda.DataCivil(dados.JanelaInicio)
+	dados.JanelaFim = agenda.DataCivil(dados.JanelaFim)
+	return dados
+}
+
+// ImpressaoDe resume os dados que definem um débito. Agendar a mesma
+// cobrança com impressão diferente é conflito de idempotência.
+func ImpressaoDe(dados DadosDebito) idempotencia.Impressao {
+	dados = normalizar(dados)
+	return idempotencia.Impressao{
+		"consentimentoId":        dados.ConsentimentoID,
+		"competencia":            dados.Competencia.Format(time.DateOnly),
+		"valorCentavos":          strconv.FormatInt(dados.ValorCentavos, 10),
+		"janelaInicio":           dados.JanelaInicio.Format(time.DateOnly),
+		"janelaFim":              dados.JanelaFim.Format(time.DateOnly),
+		"politica.maxTentativas": strconv.Itoa(dados.Politica.MaxTentativas),
+		"politica.intervalo":     dados.Politica.Intervalo.String(),
+	}
 }
 
 func (d *Debito) validar(agora time.Time) error {
@@ -88,6 +133,8 @@ func (d *Debito) validar(agora time.Time) error {
 		return invalido("id", "obrigatório")
 	case d.dados.ConsentimentoID == "":
 		return invalido("consentimentoId", "obrigatório")
+	case d.dados.Competencia.IsZero():
+		return invalido("competencia", "obrigatório")
 	case d.dados.ValorCentavos <= 0:
 		return invalido("valorCentavos", "deve ser maior que zero")
 	case d.dados.JanelaInicio.IsZero():
@@ -108,6 +155,8 @@ func (d *Debito) ID() string              { return d.dados.ID }
 func (d *Debito) ConsentimentoID() string { return d.dados.ConsentimentoID }
 func (d *Debito) ValorCentavos() int64    { return d.dados.ValorCentavos }
 func (d *Debito) Politica() Politica      { return d.dados.Politica }
+func (d *Debito) Competencia() time.Time  { return d.dados.Competencia }
+func (d *Debito) Dados() DadosDebito      { return d.dados }
 func (d *Debito) Estado() Estado          { return d.estado }
 
 // Abertura é o primeiro instante em que se pode tentar.
@@ -128,6 +177,24 @@ func (d *Debito) ProximaTentativaEm() time.Time {
 	return d.tentativas[len(d.tentativas)-1].IniciadaEm.Add(d.dados.Politica.Intervalo)
 }
 
+// Indeterminado indica que o débito espera saber o resultado da última
+// tentativa: reenviar a mesma chave (dentro da janela) ou consultá-la (depois).
+func (d *Debito) Indeterminado() bool {
+	return d.estado == EstadoProcessando && d.tentativas[len(d.tentativas)-1].Resultado == ResultadoIndeterminado
+}
+
+// ChaveDaTentativa é a chave de idempotência da última tentativa.
+func (d *Debito) ChaveDaTentativa() string {
+	if len(d.tentativas) == 0 {
+		return ""
+	}
+	return d.tentativas[len(d.tentativas)-1].Chave
+}
+
+func (d *Debito) chave(tentativaLogica int) string {
+	return Chave{ConsentimentoID: d.dados.ConsentimentoID, Competencia: d.dados.Competencia, TentativaLogica: tentativaLogica}.String()
+}
+
 // Clonar devolve uma cópia independente, para uso dos repositórios.
 func (d *Debito) Clonar() *Debito {
 	copia := *d
@@ -144,7 +211,8 @@ func (d *Debito) IniciarTentativa(agora time.Time) error {
 	if err := d.podeTentar(OperacaoIniciarTentativa, agora); err != nil {
 		return err
 	}
-	d.tentativas = append(d.tentativas, Tentativa{Numero: len(d.tentativas) + 1, IniciadaEm: agora})
+	numero := len(d.tentativas) + 1
+	d.tentativas = append(d.tentativas, Tentativa{Numero: numero, Chave: d.chave(numero), IniciadaEm: agora})
 	d.registrar(OperacaoIniciarTentativa, EstadoProcessando, agora, "")
 	return nil
 }
@@ -156,8 +224,10 @@ func (d *Debito) BloquearTentativa(agora time.Time, detalhe string) error {
 	if err := d.podeTentar(OperacaoBloquearTentativa, agora); err != nil {
 		return err
 	}
+	numero := len(d.tentativas) + 1
 	d.tentativas = append(d.tentativas, Tentativa{
-		Numero:      len(d.tentativas) + 1,
+		Numero:      numero,
+		Chave:       d.chave(numero),
 		IniciadaEm:  agora,
 		ConcluidaEm: agora,
 		Resultado:   ResultadoBloqueada,
@@ -185,33 +255,90 @@ func (d *Debito) RegistrarResultado(agora time.Time, resultado ResultadoProcessa
 	default:
 		return &consentimento.ErroValidacao{Campo: "resultado", Motivo: "não aceito como resultado de processamento"}
 	}
+	d.aplicarResultado(OperacaoRegistrarResultado, atual, agora, resultado)
+	return nil
+}
+
+// RetomarTentativa reabre uma tentativa indeterminada para reenviar a mesma
+// chave. Não consome tentativa nem espera o intervalo: é a mesma tentativa
+// lógica. Só vale dentro da janela; depois dela, só se consulta a chave.
+func (d *Debito) RetomarTentativa(agora time.Time) error {
+	agora = agora.UTC()
+	if !d.Indeterminado() {
+		return d.recusar(OperacaoRetomarTentativa, "a última tentativa não está indeterminada")
+	}
+	if !agora.Before(d.encerramento) {
+		return ErrJanelaEncerrada
+	}
+	atual := &d.tentativas[len(d.tentativas)-1]
+	*atual = Tentativa{Numero: atual.Numero, Chave: atual.Chave, Reenvios: atual.Reenvios + 1, IniciadaEm: atual.IniciadaEm}
+	d.registrar(OperacaoRetomarTentativa, EstadoProcessando, agora, MotivoResultadoDesconhecido)
+	return nil
+}
+
+// ResolverPorConsulta encerra uma tentativa indeterminada depois da janela,
+// com o resultado guardado para a chave. resultado nil significa que a chave
+// não foi encontrada: o processador nunca recebeu a requisição.
+func (d *Debito) ResolverPorConsulta(agora time.Time, resultado *ResultadoProcessamento) error {
+	agora = agora.UTC()
+	if !d.Indeterminado() {
+		return d.recusar(OperacaoResolverPorConsulta, "a última tentativa não está indeterminada")
+	}
+	if agora.Before(d.encerramento) {
+		return d.recusar(OperacaoResolverPorConsulta, "janela aberta: reenvie a mesma chave")
+	}
+	atual := &d.tentativas[len(d.tentativas)-1]
+	if resultado == nil {
+		atual.ConcluidaEm, atual.Resultado, atual.Motivo = agora, ResultadoNaoRecebido, MotivoChaveNaoEncontrada
+		d.registrar(OperacaoResolverPorConsulta, EstadoExpirado, agora, MotivoJanelaEncerrada)
+		return nil
+	}
+	switch resultado.Resultado {
+	case ResultadoSucesso, ResultadoRecusaDefinitiva, ResultadoFalhaTemporaria:
+	default:
+		return &consentimento.ErroValidacao{Campo: "resultado", Motivo: "não aceito como resultado de consulta"}
+	}
+	d.aplicarResultado(OperacaoResolverPorConsulta, atual, agora, *resultado)
+	return nil
+}
+
+func (d *Debito) aplicarResultado(operacao Operacao, atual *Tentativa, agora time.Time, resultado ResultadoProcessamento) {
 	atual.ConcluidaEm = agora
 	atual.Resultado = resultado.Resultado
 	atual.Motivo = resultado.Motivo
 	atual.Detalhe = resultado.Detalhe
+	atual.TransacaoID = resultado.TransacaoID
 
 	switch resultado.Resultado {
 	case ResultadoSucesso:
-		d.registrar(OperacaoRegistrarResultado, EstadoConcluido, agora, resultado.Motivo)
+		d.registrar(operacao, EstadoConcluido, agora, resultado.Motivo)
 	case ResultadoRecusaDefinitiva:
-		d.registrar(OperacaoRegistrarResultado, EstadoRecusado, agora, resultado.Motivo)
+		d.registrar(operacao, EstadoRecusado, agora, resultado.Motivo)
 	case ResultadoFalhaTemporaria:
-		d.aposFalhaTemporaria(agora, resultado.Motivo)
+		d.aposFalhaTemporaria(operacao, agora, resultado.Motivo)
 	}
-	return nil
 }
 
 // O limite de tentativas é checado antes da janela: se os dois se esgotam
-// juntos, o desfecho é RECUSADO.
-func (d *Debito) aposFalhaTemporaria(agora time.Time, motivo Motivo) {
+// juntos, o desfecho é RECUSADO. A próxima tentativa não começa antes do
+// intervalo nem antes de agora, que pode ser bem depois quando o resultado
+// chega por reenvio ou consulta.
+func (d *Debito) aposFalhaTemporaria(operacao Operacao, agora time.Time, motivo Motivo) {
 	switch {
 	case len(d.tentativas) >= d.dados.Politica.MaxTentativas:
-		d.registrar(OperacaoRegistrarResultado, EstadoRecusado, agora, MotivoTentativasEsgotadas)
-	case !d.ProximaTentativaEm().Before(d.encerramento):
-		d.registrar(OperacaoRegistrarResultado, EstadoExpirado, agora, MotivoJanelaEncerrada)
+		d.registrar(operacao, EstadoRecusado, agora, MotivoTentativasEsgotadas)
+	case !maisTarde(d.ProximaTentativaEm(), agora).Before(d.encerramento):
+		d.registrar(operacao, EstadoExpirado, agora, MotivoJanelaEncerrada)
 	default:
-		d.registrar(OperacaoRegistrarResultado, EstadoAgendado, agora, motivo)
+		d.registrar(operacao, EstadoAgendado, agora, motivo)
 	}
+}
+
+func maisTarde(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 // Expirar encerra um débito AGENDADO cuja janela terminou.

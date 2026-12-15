@@ -32,6 +32,7 @@ func dadosFicticios() DadosDebito {
 	return DadosDebito{
 		ID:              "consentimento-ficticio-001/3",
 		ConsentimentoID: "consentimento-ficticio-001",
+		Competencia:     time.Date(2027, 2, 28, 0, 0, 0, 0, time.UTC),
 		ValorCentavos:   12_990,
 		JanelaInicio:    abertura,
 		JanelaFim:       time.Date(2027, 3, 4, 0, 0, 0, 0, time.UTC),
@@ -83,6 +84,7 @@ func TestNovo_rejeitaDadosInvalidos(t *testing.T) {
 	}{
 		{"id vazio", func(d *DadosDebito) { d.ID = "" }, "id"},
 		{"consentimento vazio", func(d *DadosDebito) { d.ConsentimentoID = "" }, "consentimentoId"},
+		{"competência vazia", func(d *DadosDebito) { d.Competencia = time.Time{} }, "competencia"},
 		{"valor zero", func(d *DadosDebito) { d.ValorCentavos = 0 }, "valorCentavos"},
 		{"valor negativo", func(d *DadosDebito) { d.ValorCentavos = -1 }, "valorCentavos"},
 		{"janela sem início", func(d *DadosDebito) { d.JanelaInicio = time.Time{} }, "janelaInicio"},
@@ -135,7 +137,7 @@ func TestSucessoNaPrimeiraTentativa(t *testing.T) {
 	}
 	exigir(t, d.RegistrarResultado(primeira.Add(time.Second), sucesso))
 
-	quer := Tentativa{Numero: 1, IniciadaEm: primeira, ConcluidaEm: primeira.Add(time.Second), Resultado: ResultadoSucesso}
+	quer := Tentativa{Numero: 1, Chave: "consentimento-ficticio-001:2027-02-28:1", IniciadaEm: primeira, ConcluidaEm: primeira.Add(time.Second), Resultado: ResultadoSucesso}
 	if d.Estado() != EstadoConcluido || !reflect.DeepEqual(d.Tentativas(), []Tentativa{quer}) {
 		t.Errorf("estado %s, tentativas %+v", d.Estado(), d.Tentativas())
 	}
@@ -259,7 +261,7 @@ func TestBloquearTentativa(t *testing.T) {
 
 	exigir(t, d.BloquearTentativa(primeira, "consentimento revogado"))
 
-	quer := Tentativa{Numero: 1, IniciadaEm: primeira, ConcluidaEm: primeira, Resultado: ResultadoBloqueada,
+	quer := Tentativa{Numero: 1, Chave: "consentimento-ficticio-001:2027-02-28:1", IniciadaEm: primeira, ConcluidaEm: primeira, Resultado: ResultadoBloqueada,
 		Motivo: MotivoConsentimentoNaoAutoriza, Detalhe: "consentimento revogado"}
 	if d.Estado() != EstadoRecusado || !reflect.DeepEqual(d.Tentativas(), []Tentativa{quer}) {
 		t.Errorf("estado %s, tentativas %+v", d.Estado(), d.Tentativas())
@@ -323,18 +325,22 @@ func estadosDeTeste(t *testing.T) map[string]*Debito {
 func TestMatrizDeTransicoes(t *testing.T) {
 	dentro := primeira.Add(umDia)
 	operacoes := map[string]func(*Debito) error{
-		"Iniciar":         func(d *Debito) error { return d.IniciarTentativa(dentro) },
-		"Bloquear":        func(d *Debito) error { return d.BloquearTentativa(dentro, "revogado") },
-		"Sucesso":         func(d *Debito) error { return d.RegistrarResultado(dentro, sucesso) },
-		"FalhaTemporaria": func(d *Debito) error { return d.RegistrarResultado(dentro, saldoInsuf) },
-		"Expirar":         func(d *Debito) error { return d.Expirar(encerramento) },
+		"Iniciar":          func(d *Debito) error { return d.IniciarTentativa(dentro) },
+		"Bloquear":         func(d *Debito) error { return d.BloquearTentativa(dentro, "revogado") },
+		"Sucesso":          func(d *Debito) error { return d.RegistrarResultado(dentro, sucesso) },
+		"FalhaTemporaria":  func(d *Debito) error { return d.RegistrarResultado(dentro, saldoInsuf) },
+		"Expirar":          func(d *Debito) error { return d.Expirar(encerramento) },
+		"Retomar":          func(d *Debito) error { return d.RetomarTentativa(dentro) },
+		"ResolverConsulta": func(d *Debito) error { return d.ResolverPorConsulta(encerramento, &sucesso) },
 	}
 	permitidas := map[string]Estado{
-		"AGENDADO/Iniciar":            EstadoProcessando,
-		"AGENDADO/Bloquear":           EstadoRecusado,
-		"AGENDADO/Expirar":            EstadoExpirado,
-		"PROCESSANDO/Sucesso":         EstadoConcluido,
-		"PROCESSANDO/FalhaTemporaria": EstadoAgendado,
+		"AGENDADO/Iniciar":                           EstadoProcessando,
+		"AGENDADO/Bloquear":                          EstadoRecusado,
+		"AGENDADO/Expirar":                           EstadoExpirado,
+		"PROCESSANDO/Sucesso":                        EstadoConcluido,
+		"PROCESSANDO/FalhaTemporaria":                EstadoAgendado,
+		"PROCESSANDO-indeterminado/Retomar":          EstadoProcessando,
+		"PROCESSANDO-indeterminado/ResolverConsulta": EstadoConcluido,
 	}
 	erroEsperado := map[string]error{
 		"PROCESSANDO/Iniciar":                ErrTentativaEmAndamento,
@@ -380,8 +386,8 @@ func TestMatrizDeTransicoes(t *testing.T) {
 			})
 		}
 	}
-	if casos != 30 {
-		t.Fatalf("matriz com %d casos, quer 6 situações x 5 operações", casos)
+	if casos != 42 {
+		t.Fatalf("matriz com %d casos, quer 6 situações x 7 operações", casos)
 	}
 }
 
@@ -429,11 +435,16 @@ func TestPropriedade_tentativasRespeitamPoliticaETrilhaEhContinua(t *testing.T) 
 		agora := abertura.Add(-6 * time.Hour)
 		for range 25 {
 			agora = agora.Add(time.Duration(sorteio.Int64N(int64(20 * time.Hour))))
-			switch sorteio.IntN(4) {
+			switch sorteio.IntN(6) {
 			case 0, 1:
 				_ = d.IniciarTentativa(agora)
 			case 2:
 				_ = d.RegistrarResultado(agora, resultadosAceit[sorteio.IntN(len(resultadosAceit))])
+			case 3:
+				_ = d.RetomarTentativa(agora)
+			case 4:
+				consultado := resultadosAceit[sorteio.IntN(3)]
+				_ = d.ResolverPorConsulta(agora, &consultado)
 			default:
 				_ = d.Expirar(agora)
 			}
@@ -471,5 +482,156 @@ func TestPropriedade_tentativasRespeitamPoliticaETrilhaEhContinua(t *testing.T) 
 		if trilha[len(trilha)-1].Para != d.Estado() {
 			t.Fatalf("trilha termina em %s, estado %s", trilha[len(trilha)-1].Para, d.Estado())
 		}
+	}
+}
+
+func TestChaveDeIdempotencia(t *testing.T) {
+	d := novoAgendado(t)
+	if d.ChaveDaTentativa() != "" || d.Indeterminado() {
+		t.Fatalf("débito sem tentativa: chave %q, indeterminado %v", d.ChaveDaTentativa(), d.Indeterminado())
+	}
+	exigir(t, d.IniciarTentativa(primeira))
+	if d.ChaveDaTentativa() != "consentimento-ficticio-001:2027-02-28:1" {
+		t.Errorf("chave = %q", d.ChaveDaTentativa())
+	}
+	exigir(t, d.RegistrarResultado(primeira, saldoInsuf))
+	exigir(t, d.IniciarTentativa(primeira.Add(umDia)))
+
+	if d.ChaveDaTentativa() != "consentimento-ficticio-001:2027-02-28:2" {
+		t.Errorf("nova tentativa lógica deveria ter chave nova: %q", d.ChaveDaTentativa())
+	}
+	if !d.Competencia().Equal(time.Date(2027, 2, 28, 0, 0, 0, 0, time.UTC)) || d.Dados().ID != d.ID() {
+		t.Errorf("competência %s, dados %+v", d.Competencia(), d.Dados())
+	}
+}
+
+func TestImpressaoDe(t *testing.T) {
+	dados := dadosFicticios()
+	comHorario := dados
+	comHorario.Competencia = dados.Competencia.Add(15 * time.Hour)
+	comHorario.JanelaInicio = dados.JanelaInicio.Add(9 * time.Hour)
+	if !reflect.DeepEqual(ImpressaoDe(dados), ImpressaoDe(comHorario)) {
+		t.Error("o horário não deveria mudar a impressão: só a data conta")
+	}
+	outroValor := dados
+	outroValor.ValorCentavos++
+	if ImpressaoDe(outroValor)["valorCentavos"] == ImpressaoDe(dados)["valorCentavos"] {
+		t.Error("valor diferente deveria mudar a impressão")
+	}
+	if len(ImpressaoDe(dados)) != 7 {
+		t.Errorf("impressão = %+v", ImpressaoDe(dados))
+	}
+}
+
+func indeterminado(t *testing.T) *Debito {
+	t.Helper()
+	d := novoAgendado(t)
+	exigir(t, d.IniciarTentativa(primeira))
+	exigir(t, d.RegistrarResultado(primeira.Add(time.Minute), semResposta))
+	return d
+}
+
+func TestRetomarTentativaReenviaAMesmaChave(t *testing.T) {
+	d := indeterminado(t)
+	if !d.Indeterminado() {
+		t.Fatal("deveria estar indeterminado")
+	}
+
+	exigir(t, d.RetomarTentativa(primeira.Add(10*time.Minute)))
+
+	tentativas := d.Tentativas()
+	quer := Tentativa{Numero: 1, Chave: "consentimento-ficticio-001:2027-02-28:1", Reenvios: 1, IniciadaEm: primeira}
+	if len(tentativas) != 1 || tentativas[0] != quer || d.Indeterminado() || d.Estado() != EstadoProcessando {
+		t.Fatalf("tentativas %+v, estado %s", tentativas, d.Estado())
+	}
+	ultimo := d.Trilha()[len(d.Trilha())-1]
+	if ultimo.Operacao != OperacaoRetomarTentativa || ultimo.De != EstadoProcessando || ultimo.Motivo != MotivoResultadoDesconhecido {
+		t.Errorf("evento = %+v", ultimo)
+	}
+	if err := d.RetomarTentativa(primeira.Add(time.Hour)); !errors.Is(err, ErrTransicaoInvalida) {
+		t.Errorf("retomar tentativa já reaberta = %v", err)
+	}
+
+	sucessoComTransacao := sucesso
+	sucessoComTransacao.TransacaoID = "transacao-ficticia-1"
+	exigir(t, d.RegistrarResultado(primeira.Add(11*time.Minute), sucessoComTransacao))
+	if d.Estado() != EstadoConcluido || d.Tentativas()[0].TransacaoID != "transacao-ficticia-1" {
+		t.Errorf("estado %s, tentativa %+v", d.Estado(), d.Tentativas()[0])
+	}
+}
+
+func TestRetomarDepoisDaJanelaERecusado(t *testing.T) {
+	d := indeterminado(t)
+	antes := d.Clonar()
+
+	if err := d.RetomarTentativa(encerramento); !errors.Is(err, ErrJanelaEncerrada) {
+		t.Errorf("= %v, quer ErrJanelaEncerrada", err)
+	}
+	if !reflect.DeepEqual(d, antes) {
+		t.Error("retomada recusada alterou o débito")
+	}
+}
+
+func TestResolverPorConsulta(t *testing.T) {
+	esgotavel := func(t *testing.T) *Debito {
+		dados := dadosFicticios()
+		dados.Politica.MaxTentativas = 1
+		d, err := Novo(dados, criadoEm)
+		exigir(t, err)
+		exigir(t, d.IniciarTentativa(primeira))
+		exigir(t, d.RegistrarResultado(primeira, semResposta))
+		return d
+	}
+	casos := []struct {
+		nome      string
+		debito    func(*testing.T) *Debito
+		resultado *ResultadoProcessamento
+		estado    Estado
+		tentativa Resultado
+		motivo    Motivo
+	}{
+		{"chave não encontrada", indeterminado, nil, EstadoExpirado, ResultadoNaoRecebido, MotivoJanelaEncerrada},
+		{"sucesso original", indeterminado, &sucesso, EstadoConcluido, ResultadoSucesso, ""},
+		{"recusa original", indeterminado, &contaEncerrada, EstadoRecusado, ResultadoRecusaDefinitiva, MotivoContaEncerradaFicticia},
+		{"falha temporária sem janela", indeterminado, &saldoInsuf, EstadoExpirado, ResultadoFalhaTemporaria, MotivoJanelaEncerrada},
+		{"falha temporária sem tentativas", esgotavel, &saldoInsuf, EstadoRecusado, ResultadoFalhaTemporaria, MotivoTentativasEsgotadas},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nome, func(t *testing.T) {
+			d := caso.debito(t)
+
+			exigir(t, d.ResolverPorConsulta(encerramento.Add(time.Hour), caso.resultado))
+
+			ultimo := d.Trilha()[len(d.Trilha())-1]
+			tentativa := d.Tentativas()[len(d.Tentativas())-1]
+			if d.Estado() != caso.estado || tentativa.Resultado != caso.tentativa || ultimo.Motivo != caso.motivo || ultimo.Operacao != OperacaoResolverPorConsulta {
+				t.Errorf("estado %s, tentativa %+v, evento %+v", d.Estado(), tentativa, ultimo)
+			}
+			if !tentativa.ConcluidaEm.Equal(encerramento.Add(time.Hour)) {
+				t.Errorf("conclusão = %s", tentativa.ConcluidaEm)
+			}
+		})
+	}
+	if tentativa := func() Tentativa {
+		d := indeterminado(t)
+		exigir(t, d.ResolverPorConsulta(encerramento, nil))
+		return d.Tentativas()[0]
+	}(); tentativa.Motivo != MotivoChaveNaoEncontrada {
+		t.Errorf("tentativa não recebida = %+v", tentativa)
+	}
+}
+
+func TestResolverPorConsultaRecusas(t *testing.T) {
+	d := indeterminado(t)
+	antes := d.Clonar()
+	if err := d.ResolverPorConsulta(encerramento.Add(-time.Nanosecond), nil); !errors.Is(err, ErrTransicaoInvalida) || !strings.Contains(err.Error(), "janela aberta") {
+		t.Errorf("com a janela aberta = %v", err)
+	}
+	var erroValidacao *consentimento.ErroValidacao
+	if err := d.ResolverPorConsulta(encerramento, &semResposta); !errors.As(err, &erroValidacao) {
+		t.Errorf("consulta com resultado indeterminado = %v", err)
+	}
+	if !reflect.DeepEqual(d, antes) {
+		t.Error("consulta recusada alterou o débito")
 	}
 }

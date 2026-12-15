@@ -28,6 +28,9 @@ const (
 	// ResultadoIndeterminado: o processador não respondeu (erro ou timeout) e
 	// não se sabe se o débito saiu. Não há retentativa automática.
 	ResultadoIndeterminado Resultado = "INDETERMINADO"
+	// ResultadoNaoRecebido: consulta depois da janela mostrou que a chave nunca
+	// chegou ao processador.
+	ResultadoNaoRecebido Resultado = "NAO_RECEBIDO_PELO_PROCESSADOR"
 )
 
 // Motivo explica o resultado. Todos os motivos são fictícios.
@@ -41,15 +44,18 @@ const (
 	MotivoResultadoDesconhecido     Motivo = "RESULTADO_DESCONHECIDO"
 	MotivoTentativasEsgotadas       Motivo = "TENTATIVAS_ESGOTADAS"
 	MotivoJanelaEncerrada           Motivo = "JANELA_ENCERRADA"
+	MotivoChaveNaoEncontrada        Motivo = "CHAVE_NAO_ENCONTRADA"
 )
 
 // Operacao identifica o que provocou um evento na trilha.
 type Operacao string
 
 const (
-	OperacaoAgendar            Operacao = "AGENDAR"
-	OperacaoIniciarTentativa   Operacao = "INICIAR_TENTATIVA"
-	OperacaoBloquearTentativa  Operacao = "BLOQUEAR_TENTATIVA"
-	OperacaoRegistrarResultado Operacao = "REGISTRAR_RESULTADO"
-	OperacaoExpirar            Operacao = "EXPIRAR"
+	OperacaoAgendar             Operacao = "AGENDAR"
+	OperacaoIniciarTentativa    Operacao = "INICIAR_TENTATIVA"
+	OperacaoBloquearTentativa   Operacao = "BLOQUEAR_TENTATIVA"
+	OperacaoRegistrarResultado  Operacao = "REGISTRAR_RESULTADO"
+	OperacaoExpirar             Operacao = "EXPIRAR"
+	OperacaoRetomarTentativa    Operacao = "RETOMAR_TENTATIVA"
+	OperacaoResolverPorConsulta Operacao = "RESOLVER_POR_CONSULTA"
 )
