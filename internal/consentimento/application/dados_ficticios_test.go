@@ -32,11 +32,13 @@ func fixturesDoRepositorio(t *testing.T) []string {
 
 func TestExemplosEDocumentacaoNaoTemDadoPessoal(t *testing.T) {
 	arquivos := append(fixturesDoRepositorio(t), "../../../README.md")
-	documentos, err := filepath.Glob("../../../docs/*.md")
-	if err != nil || len(documentos) == 0 {
-		t.Fatalf("documentação não encontrada: %v", err)
+	for _, padrao := range []string{"../../../docs/*.md", "../../../docs/posts/*.md", "../../exemplos/*.go"} {
+		encontrados, err := filepath.Glob(padrao)
+		if err != nil || len(encontrados) == 0 {
+			t.Fatalf("nada encontrado em %s: %v", padrao, err)
+		}
+		arquivos = append(arquivos, encontrados...)
 	}
-	arquivos = append(arquivos, documentos...)
 
 	for _, arquivo := range arquivos {
 		conteudo, err := os.ReadFile(arquivo)
