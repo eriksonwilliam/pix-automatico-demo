@@ -85,7 +85,8 @@ ser repetida (a janela de tentativa mais o horizonte de consulta), um reenvio
 tardio debita de novo, e uma consulta tardia conclui que nada aconteceu. Por
 isso o TTL tem que cobrir com folga esse tempo; os testes usam 7 dias. O
 teste `TestChaveVencidaDebitaDeNovo` mostra o débito duplicado que acontece
-quando essa regra é violada, e é a conciliação que detecta esse duplicado.
+quando essa regra é violada, e é a [conciliação](conciliacao.md) que detecta
+esse duplicado.
 
 ## Fora daqui
 

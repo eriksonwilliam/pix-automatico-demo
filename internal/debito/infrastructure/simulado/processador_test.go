@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
 
+	conciliacao "github.com/eriksonwilliam/pix-automatico-demo/internal/conciliacao/domain"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/application"
 	"github.com/eriksonwilliam/pix-automatico-demo/internal/debito/domain"
 	idempotencia "github.com/eriksonwilliam/pix-automatico-demo/internal/idempotencia/domain"
@@ -36,7 +38,7 @@ func novoCenario(t *testing.T, saldos map[string]int64, encerradas []string) *ce
 		sequencia++
 		return fmt.Sprintf("transacao-ficticia-%d", sequencia)
 	}
-	c.processador = NovoProcessador(saldos, encerradas, armazem, novoID)
+	c.processador = NovoProcessador(saldos, encerradas, armazem, novoID, func() time.Time { return c.agora })
 	return c
 }
 
@@ -260,5 +262,43 @@ func TestContextoEncerradoNaoTemResposta(t *testing.T) {
 
 	if !errors.Is(err, context.Canceled) || !errors.Is(errConsulta, context.Canceled) || p.Chamadas() != 0 || p.Saldo("pagador-ficticio-001") != 10_000 {
 		t.Errorf("= %v / %v, %d chamadas, saldo %d", err, errConsulta, p.Chamadas(), p.Saldo("pagador-ficticio-001"))
+	}
+}
+
+func TestLancamentosSoDoQueSaiuDaConta(t *testing.T) {
+	c := novoCenario(t, map[string]int64{"pagador-ficticio-001": 12_990}, nil)
+	p := c.processador
+	processar := func(n int) {
+		_, _ = p.Processar(context.Background(), solicitacao(chave(n), "pagador-ficticio-001", 12_990))
+	}
+	p.SimularIndisponibilidade(1)
+	processar(1) // indisponível
+	p.NaoReceberProximas(1)
+	processar(2) // não chegou
+	p.PerderProximasRespostas(1)
+	processar(2) // debitou, mas a resposta se perdeu
+	processar(2) // reenvio: só devolve a resposta original
+	processar(3) // sem saldo
+
+	extrato, err := p.Lancamentos(context.Background())
+	quer := []conciliacao.Lancamento{{
+		TransacaoID:     "transacao-ficticia-2",
+		Chave:           chave(2),
+		ConsentimentoID: "consentimento-ficticio-001",
+		ValorCentavos:   12_990,
+		Data:            c.agora,
+	}}
+	if err != nil || !reflect.DeepEqual(extrato, quer) {
+		t.Fatalf("extrato = %+v, %v", extrato, err)
+	}
+
+	extrato[0].ValorCentavos = 1
+	if denovo, err := p.Lancamentos(context.Background()); err != nil || !reflect.DeepEqual(denovo, quer) {
+		t.Errorf("quem chama alterou o extrato: %+v, %v", denovo, err)
+	}
+	cancelado, cancelar := context.WithCancel(context.Background())
+	cancelar()
+	if _, err := p.Lancamentos(cancelado); !errors.Is(err, context.Canceled) {
+		t.Errorf("contexto encerrado: %v", err)
 	}
 }

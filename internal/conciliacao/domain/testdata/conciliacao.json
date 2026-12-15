@@ -1,0 +1,101 @@
+{
+  "inicio": "2027-03-01",
+  "fim": "2027-03-31",
+  "agora": "2027-04-02T12:00:00Z",
+  "cobrancas": [
+    {"debitoId": "consentimento-ficticio-001/2", "consentimentoId": "consentimento-ficticio-001", "dataNominal": "2027-03-01", "dataPrevista": "2027-03-01", "janelaFim": "2027-03-03", "valorPrevistoCentavos": 12990},
+    {"debitoId": "consentimento-ficticio-002/2", "consentimentoId": "consentimento-ficticio-002", "dataNominal": "2027-03-05", "dataPrevista": "2027-03-05", "janelaFim": "2027-03-09", "valorPrevistoCentavos": 4590},
+    {"debitoId": "consentimento-ficticio-003/2", "consentimentoId": "consentimento-ficticio-003", "dataNominal": "2027-03-10", "dataPrevista": "2027-03-10", "janelaFim": "2027-03-12", "valorPrevistoCentavos": 8000},
+    {"debitoId": "consentimento-ficticio-004/2", "consentimentoId": "consentimento-ficticio-004", "dataNominal": "2027-03-10", "dataPrevista": "2027-03-10", "janelaFim": "2027-03-12", "valorPrevistoCentavos": 9990},
+    {"debitoId": "consentimento-ficticio-005/2", "consentimentoId": "consentimento-ficticio-005", "dataNominal": "2027-03-15", "dataPrevista": "2027-03-15", "janelaFim": "2027-03-17", "valorPrevistoCentavos": 5000},
+    {"debitoId": "consentimento-ficticio-006/2", "consentimentoId": "consentimento-ficticio-006", "dataNominal": "2027-03-16", "dataPrevista": "2027-03-16", "janelaFim": "2027-03-18", "valorPrevistoCentavos": 7050},
+    {"debitoId": "consentimento-ficticio-007/2", "consentimentoId": "consentimento-ficticio-007", "dataNominal": "2027-03-17", "dataPrevista": "2027-03-17", "janelaFim": "2027-03-19", "valorPrevistoCentavos": 3300},
+    {"debitoId": "consentimento-ficticio-008/2", "consentimentoId": "consentimento-ficticio-008", "dataNominal": "2027-03-31", "dataPrevista": "2027-03-31", "janelaFim": "2027-04-02", "valorPrevistoCentavos": 2500},
+    {"debitoId": "consentimento-ficticio-009/2", "consentimentoId": "consentimento-ficticio-009", "dataNominal": "2027-03-31", "dataPrevista": "2027-03-31", "janelaFim": "2027-04-01", "valorPrevistoCentavos": 2700},
+    {"debitoId": "consentimento-ficticio-010/2", "consentimentoId": "consentimento-ficticio-010", "dataNominal": "2027-03-31", "dataPrevista": "2027-03-31", "janelaFim": "2027-04-02", "valorPrevistoCentavos": 6100},
+    {"debitoId": "consentimento-ficticio-011/2", "consentimentoId": "consentimento-ficticio-011", "dataNominal": "2027-03-20", "dataPrevista": "2027-03-22", "janelaFim": "2027-03-24", "valorPrevistoCentavos": 1500},
+    {"debitoId": "consentimento-ficticio-012/2", "consentimentoId": "consentimento-ficticio-012", "dataNominal": "2027-03-21", "dataPrevista": "2027-03-22", "janelaFim": "2027-03-24", "valorPrevistoCentavos": 2000},
+    {"debitoId": "consentimento-ficticio-001/1", "consentimentoId": "consentimento-ficticio-001", "dataNominal": "2027-02-28", "dataPrevista": "2027-03-01", "janelaFim": "2027-03-03", "valorPrevistoCentavos": 12990},
+    {"debitoId": "consentimento-ficticio-002/3", "consentimentoId": "consentimento-ficticio-002", "dataNominal": "2027-04-01", "dataPrevista": "2027-04-01", "janelaFim": "2027-04-05", "valorPrevistoCentavos": 4590}
+  ],
+  "extrato": [
+    {"transacaoId": "transacao-ficticio-001", "chave": "consentimento-ficticio-001:2027-03-01:1", "consentimentoId": "consentimento-ficticio-001", "valorCentavos": 12990, "data": "2027-03-01T00:00:00Z"},
+    {"transacaoId": "transacao-ficticio-002", "chave": "consentimento-ficticio-002:2027-03-05:3", "consentimentoId": "consentimento-ficticio-002", "valorCentavos": 4590, "data": "2027-03-09T23:59:59Z"},
+    {"transacaoId": "transacao-ficticio-003", "chave": "consentimento-ficticio-004:2027-03-10:1", "consentimentoId": "consentimento-ficticio-004", "valorCentavos": 9990, "data": "2027-03-10T09:00:00Z"},
+    {"transacaoId": "transacao-ficticio-004", "chave": "consentimento-ficticio-004:2027-03-10:1", "consentimentoId": "consentimento-ficticio-004", "valorCentavos": 9990, "data": "2027-03-12T09:00:00Z"},
+    {"transacaoId": "transacao-ficticio-005", "chave": "consentimento-ficticio-005:2027-03-15:1", "consentimentoId": "consentimento-ficticio-005", "valorCentavos": 5001, "data": "2027-03-15T09:00:00Z"},
+    {"transacaoId": "transacao-ficticio-006", "chave": "consentimento-ficticio-006:2027-03-16:1", "consentimentoId": "consentimento-ficticio-006", "valorCentavos": 7050, "data": "2027-03-19T00:00:00Z"},
+    {"transacaoId": "transacao-ficticio-007", "chave": "consentimento-ficticio-007:2027-03-17:1", "consentimentoId": "consentimento-ficticio-007", "valorCentavos": 3300, "data": "2027-03-16T23:59:59Z"},
+    {"transacaoId": "transacao-ficticio-008", "chave": "consentimento-ficticio-010:2027-03-31:2", "consentimentoId": "consentimento-ficticio-010", "valorCentavos": 6100, "data": "2027-04-01T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-009", "chave": "consentimento-ficticio-011:2027-03-20:1", "consentimentoId": "consentimento-ficticio-011", "valorCentavos": 1400, "data": "2027-03-25T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-010", "chave": "consentimento-ficticio-012:2027-03-21:1", "consentimentoId": "consentimento-ficticio-012", "valorCentavos": 2000, "data": "2027-03-22T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-011", "chave": "consentimento-ficticio-012:2027-03-21:2", "consentimentoId": "consentimento-ficticio-012", "valorCentavos": 2000, "data": "2027-03-23T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-012", "chave": "consentimento-ficticio-012:2027-03-21:3", "consentimentoId": "consentimento-ficticio-012", "valorCentavos": 1999, "data": "2027-03-30T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-013", "chave": "consentimento-ficticio-001:2027-02-28:1", "consentimentoId": "consentimento-ficticio-001", "valorCentavos": 12990, "data": "2027-03-01T08:00:00Z"},
+    {"transacaoId": "transacao-ficticio-014", "chave": "consentimento-ficticio-002:2027-04-01:1", "consentimentoId": "consentimento-ficticio-002", "valorCentavos": 4590, "data": "2027-04-01T08:00:00Z"},
+    {"transacaoId": "transacao-ficticio-015", "chave": "consentimento-ficticio-099:2027-03-08:1", "consentimentoId": "consentimento-ficticio-099", "valorCentavos": 777, "data": "2027-03-08T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-016", "chave": "consentimento-ficticio-003:2027-03-10:1", "consentimentoId": "consentimento-ficticio-098", "valorCentavos": 8000, "data": "2027-03-10T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-017", "chave": "chave-ilegivel", "consentimentoId": "consentimento-ficticio-097", "valorCentavos": 321, "data": "2027-03-11T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-018", "chave": "chave-ilegivel", "consentimentoId": "consentimento-ficticio-097", "valorCentavos": 322, "data": "2027-04-01T10:00:00Z"},
+    {"transacaoId": "transacao-ficticio-001", "chave": "consentimento-ficticio-001:2027-03-01:1", "consentimentoId": "consentimento-ficticio-001", "valorCentavos": 12990, "data": "2027-03-01T00:00:00Z"},
+    {"transacaoId": "transacao-ficticio-005", "chave": "consentimento-ficticio-005:2027-03-15:1", "consentimentoId": "consentimento-ficticio-005", "valorCentavos": 5001, "data": "2027-03-15T09:00:00Z"}
+  ],
+  "itens": [
+    {"classe": "CONCILIADO", "debitoId": "consentimento-ficticio-001/2", "transacoes": ["transacao-ficticio-001"]},
+    {"classe": "CONCILIADO", "debitoId": "consentimento-ficticio-002/2", "transacoes": ["transacao-ficticio-002"]},
+    {"classe": "AUSENTE", "debitoId": "consentimento-ficticio-003/2", "transacoes": []},
+    {"classe": "DUPLICADO", "debitoId": "consentimento-ficticio-004/2", "transacoes": ["transacao-ficticio-003", "transacao-ficticio-004"]},
+    {"classe": "VALOR_DIVERGENTE", "debitoId": "consentimento-ficticio-005/2", "transacoes": ["transacao-ficticio-005"]},
+    {"classe": "DATA_DIVERGENTE", "debitoId": "consentimento-ficticio-006/2", "transacoes": ["transacao-ficticio-006"]},
+    {"classe": "DATA_DIVERGENTE", "debitoId": "consentimento-ficticio-007/2", "transacoes": ["transacao-ficticio-007"]},
+    {"classe": "PENDENTE", "debitoId": "consentimento-ficticio-008/2", "transacoes": []},
+    {"classe": "AUSENTE", "debitoId": "consentimento-ficticio-009/2", "transacoes": []},
+    {"classe": "CONCILIADO", "debitoId": "consentimento-ficticio-010/2", "transacoes": ["transacao-ficticio-008"]},
+    {"classe": "VALOR_DIVERGENTE", "debitoId": "consentimento-ficticio-011/2", "transacoes": ["transacao-ficticio-009"]},
+    {"classe": "DUPLICADO", "debitoId": "consentimento-ficticio-012/2", "transacoes": ["transacao-ficticio-010", "transacao-ficticio-011", "transacao-ficticio-012"]},
+    {"classe": "NAO_ESPERADO", "transacoes": ["transacao-ficticio-015"]},
+    {"classe": "NAO_ESPERADO", "transacoes": ["transacao-ficticio-016"]},
+    {"classe": "NAO_ESPERADO", "transacoes": ["transacao-ficticio-017"]}
+  ],
+  "totais": {
+    "esperado": {
+      "quantidade": 12,
+      "valorCentavos": 65720
+    },
+    "recebido": {
+      "quantidade": 12,
+      "valorCentavos": 66410
+    },
+    "porClasse": {
+      "AUSENTE": {
+        "quantidade": 2,
+        "valorCentavos": 10700
+      },
+      "CONCILIADO": {
+        "quantidade": 3,
+        "valorCentavos": 23680
+      },
+      "DATA_DIVERGENTE": {
+        "quantidade": 2,
+        "valorCentavos": 10350
+      },
+      "DUPLICADO": {
+        "quantidade": 2,
+        "valorCentavos": 11990
+      },
+      "NAO_ESPERADO": {
+        "quantidade": 3,
+        "valorCentavos": 9098
+      },
+      "PENDENTE": {
+        "quantidade": 1,
+        "valorCentavos": 2500
+      },
+      "VALOR_DIVERGENTE": {
+        "quantidade": 2,
+        "valorCentavos": 6500
+      }
+    },
+    "excedenteDuplicadoCentavos": 13989
+  }
+}

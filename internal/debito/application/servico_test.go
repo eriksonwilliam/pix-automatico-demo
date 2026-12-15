@@ -89,7 +89,7 @@ func novoSimulado(t *testing.T, saldos map[string]int64, encerradas []string) *s
 		transacoes++
 		return fmt.Sprintf("transacao-ficticia-%d", transacoes)
 	}
-	return simulado.NovoProcessador(saldos, encerradas, armazem, novoID)
+	return simulado.NovoProcessador(saldos, encerradas, armazem, novoID, func() time.Time { return hoje })
 }
 
 type cenario struct {
