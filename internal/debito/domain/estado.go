@@ -25,11 +25,12 @@ const (
 	ResultadoFalhaTemporaria  Resultado = "FALHA_TEMPORARIA"
 	// ResultadoBloqueada: o consentimento não autorizou; o processador não foi chamado.
 	ResultadoBloqueada Resultado = "BLOQUEADA_PELO_CONSENTIMENTO"
-	// ResultadoIndeterminado: o processador não respondeu (erro ou timeout) e
-	// não se sabe se o débito saiu. Não há retentativa automática.
+	// ResultadoIndeterminado: o processador não respondeu (erro ou timeout) ou
+	// o resultado não foi registrado, e não se sabe se o débito saiu. Resolve-se
+	// reenviando a mesma chave (dentro da janela) ou consultando-a (depois).
 	ResultadoIndeterminado Resultado = "INDETERMINADO"
-	// ResultadoNaoRecebido: consulta depois da janela mostrou que a chave nunca
-	// chegou ao processador.
+	// ResultadoNaoRecebido: a consulta depois da janela não encontrou a chave.
+	// Se o TTL não cobrir a consulta, ela pode ter chegado e vencido.
 	ResultadoNaoRecebido Resultado = "NAO_RECEBIDO_PELO_PROCESSADOR"
 )
 

@@ -62,7 +62,8 @@ diferentes, devolve `ErroConflito`.
 
 ## Retentativa após timeout
 
-Do lado de quem chama, timeout e "em andamento" são **resultado
+Do lado de quem chama, timeout, "em andamento" e
+[tentativa abandonada](debito.md) são **resultado
 indeterminado**. O débito fica em `PROCESSANDO` e:
 
 - **dentro da janela**, a próxima execução reenvia a mesma chave:

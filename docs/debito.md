@@ -99,8 +99,9 @@ processador não é chamado e o débito é recusado.
 ## Resultado indeterminado
 
 Quando o processador responde com erro (timeout, falha de comunicação,
-requisição com a mesma chave em andamento), não se sabe se o débito saiu. A
-tentativa fica `INDETERMINADO` e o débito permanece em `PROCESSANDO`. A
+requisição com a mesma chave em andamento), ou quando o resultado não chega a
+ser registrado (ver abaixo), não se sabe se o débito saiu. A tentativa fica
+`INDETERMINADO` e o débito permanece em `PROCESSANDO`. A
 resolução usa a chave de idempotência, descrita em
 [idempotencia.md](idempotencia.md):
 
@@ -111,6 +112,30 @@ resolução usa a chave de idempotência, descrita em
   janela;
 - **depois da janela**, não se reenvia: só se consulta a chave. Encontrada,
   vale a resposta original; não encontrada, o débito vai para `EXPIRADO`.
+
+### Tentativa abandonada
+
+`PROCESSANDO` é gravado antes de chamar o processador. Se a execução parar
+depois disso, ou se a gravação do resultado falhar, a tentativa fica aberta,
+sem resultado. Esse registro é igual ao de uma tentativa ainda em andamento;
+o que as separa é o tempo.
+
+`NovoServico` recebe um `prazoResposta`, obrigatório e sem valor padrão,
+contado do último envio ou reenvio da chave:
+
+- **antes do prazo**, a tentativa é considerada em andamento e `Executar`
+  devolve `ErrTentativaEmAndamento`, dentro ou fora da janela;
+- **a partir do prazo**, ela é tratada como `INDETERMINADO` e segue as regras
+  acima, inclusive a de exigir o consentimento para reenviar.
+
+Se a execução original ainda responder depois da retomada, ela perde no
+controle de versão (`ErrConflitoDeVersao`), e a chave impede o segundo débito.
+
+**Risco:** o prazo precisa ser maior que o tempo máximo de uma ida ao
+processador. Se for menor, uma consulta depois da janela pode não encontrar a
+chave, levar o débito a `EXPIRADO` e a requisição atrasada ainda debitar. O TTL
+da chave também precisa cobrir a janela, esse prazo e o tempo até alguém
+chamar `Executar` de novo.
 
 ## Como não se cobra duas vezes
 
@@ -128,20 +153,22 @@ resolução usa a chave de idempotência, descrita em
 5. **O processador é idempotente por chave**: repetir a chave devolve a
    resposta original sem executar de novo.
 
-Se a gravação do resultado falhar depois da chamada, o débito fica em
-`PROCESSANDO` com a tentativa aberta, sem resultado registrado.
+Se a gravação do resultado falhar depois da chamada, a tentativa é retomada
+como abandonada, com a mesma chave, depois do prazo de resposta.
 
 ## Execução
 
 `Executar(ctx, debitoID)` faz no máximo uma ida ao processador no instante
 do relógio injetado:
 
-1. indeterminado com a janela encerrada: consulta a chave;
-2. `AGENDADO` com a janela encerrada: expira, sem tentativa;
-3. indeterminado dentro da janela: reenvia a mesma chave, se o consentimento
+1. tentativa aberta: depois do prazo de resposta, passa a indeterminada; antes
+   dele, devolve `ErrTentativaEmAndamento`;
+2. indeterminado com a janela encerrada: consulta a chave;
+3. `AGENDADO` com a janela encerrada: expira, sem tentativa;
+4. indeterminado dentro da janela: reenvia a mesma chave, se o consentimento
    autorizar;
-4. consentimento não autoriza: tentativa bloqueada, `RECUSADO`;
-5. senão: grava `PROCESSANDO`, chama o processador e grava o resultado.
+5. consentimento não autoriza: tentativa bloqueada, `RECUSADO`;
+6. senão: grava `PROCESSANDO`, chama o processador e grava o resultado.
 
 Não há agendador real; quem chama `Executar` decide quando.
 
