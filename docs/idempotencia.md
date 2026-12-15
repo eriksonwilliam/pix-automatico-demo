@@ -71,8 +71,9 @@ indeterminado**. O débito fica em `PROCESSANDO` e:
   - se a requisição original nunca chegou, ela é executada agora, uma vez.
 - **depois da janela**, só se consulta a chave, sem executar:
   - encontrada: vale a resposta original;
-  - não encontrada: o processador nunca recebeu a requisição, e o débito vai
-    para `EXPIRADO`.
+  - não encontrada: o débito vai para `EXPIRADO`. Com o TTL bem configurado,
+    isso significa que o processador nunca recebeu a requisição; se a chave
+    venceu, não dá para saber (ver o risco abaixo).
 
 ## Expiração da chave
 

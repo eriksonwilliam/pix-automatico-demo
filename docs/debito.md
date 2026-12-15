@@ -35,6 +35,8 @@ stateDiagram-v2
     PROCESSANDO --> RECUSADO: recusa definitiva / tentativas esgotadas
     PROCESSANDO --> AGENDADO: falha temporária com tentativa e janela restantes
     PROCESSANDO --> EXPIRADO: falha temporária sem janela para a próxima
+    PROCESSANDO --> PROCESSANDO: resultado indeterminado / reenvio da mesma chave
+    PROCESSANDO --> EXPIRADO: consulta depois da janela não encontra a chave
     CONCLUIDO --> [*]
     RECUSADO --> [*]
     EXPIRADO --> [*]
